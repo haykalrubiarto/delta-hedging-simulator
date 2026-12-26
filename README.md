@@ -3,6 +3,8 @@
 Most delta-hedging simulators compare rebalancing rules with each other. This one also solves for the
 **best possible hedge under transaction costs** and measures how much each rule loses against it.
 
+**[Try the live demo](https://haykalrubiarto.github.io/delta-hedging-simulator/)**: the C++ engine running in your browser.
+
 ![Extra cost of each rule over the optimum](results/regret.png)
 
 *Selling a 3-month at-the-money call on a $100 stock at 20% volatility, checking once a day, paying
