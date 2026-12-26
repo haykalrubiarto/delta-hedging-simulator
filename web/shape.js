@@ -1,6 +1,7 @@
 // Draws the optimal no-trade region as a solid: stock price across, time in depth, shares held up.
 // slices: [{ t, lo, hi }] from the sale (t = 0) to the last one shown (t = 1), each on the same price grid.
-// Returns a function that projects (position 0..1 from left to right, slice index, "lo" | "hi") to canvas pixels.
+// Returns { at, box, flip }: at(position 0..1 from left to right, slice index, "lo" | "hi") and
+// box(across, up, back), each 0..1, give canvas pixels; flip says the price axis runs right to left.
 function drawShape(canvas, slices, { cx, cy, size, yaw = -0.62, pitch = 0.5 }) {
   const W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
   canvas.width = W * dpr, canvas.height = H * dpr;
@@ -67,5 +68,9 @@ function drawShape(canvas, slices, { cx, cy, size, yaw = -0.62, pitch = 0.5 }) {
   g.strokeStyle = "rgba(255,255,255,.75)", g.lineWidth = 1;
   const front = hi[0][nx >> 1][2] > hi[nt - 1][nx >> 1][2] ? 0 : nt - 1;
   g.beginPath(), hi[front].forEach((p, k) => g[k ? "lineTo" : "moveTo"](...flat(p))), g.stroke();
-  return (x, i, side) => flat((side === "lo" ? lo : hi)[i][Math.round(x * (nx - 1))]);
+  return {
+    flip,
+    at: (x, i, side) => flat((side === "lo" ? lo : hi)[i][Math.round(x * (nx - 1))]),
+    box: (u, v, w) => flat(turn([(u - 0.5) * 2.5, (v - 0.5) * 1.25, (0.5 - w) * 2.1])),
+  };
 }

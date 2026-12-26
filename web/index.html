@@ -168,13 +168,14 @@ th,td{padding-left:8px}.rules{font-size:.875rem}.rules td:nth-child(2){width:18%
 
 <main>
 <header>
-  <canvas id="shape" role="img" aria-label="3D model of the optimal no-trade region across stock price and time"></canvas>
+  <canvas id="shape" role="img" aria-label="3D model of the optimal hedge. At each stock price and time, its top is the most shares to hold and its bottom is the fewest."></canvas>
   <div class="hero">
   <h1>How close to optimal is your hedge?</h1>
   <div class="stage"></div>
   <p>Sell an option on a $100 stock and you can cancel its risk by trading the stock, but every trade costs money. This page solves for the best possible trade-off, then scores everyday hedging rules against it. Everything is simulated live in your browser.</p>
-  <span class="note" id="noteIn">Inside the region,<br>sit still.</span>
-  <span class="note" id="noteEdge">At the edge, trade<br>just enough to return.</span>
+  <span class="note" id="noteTop">Too many shares?<br>Sell down to here.</span>
+  <span class="note" id="noteIn">In between,<br>do nothing.</span>
+  <span class="note" id="noteLow">Too few?<br>Buy up to here.</span>
   </div>
   <div class="gap">
     <p class="small mute" id="gapNote">Solving for the optimal hedge…</p>

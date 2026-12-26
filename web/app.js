@@ -223,23 +223,41 @@ function drawHero() {
   if (!slices) return;
   const el = $("shape"), W = el.clientWidth, narrow = W < 720, stage = document.querySelector(".stage");
   const H = document.querySelector(".hero").offsetHeight;
-  const at = narrow
-    ? drawShape(el, slices, { cx: W * 0.5, cy: stage.offsetTop + 165, size: W * 0.27 })
-    : drawShape(el, slices, { cx: W * 0.69, cy: H * 0.5, size: Math.min(W * 0.163, 215) });
+  const { at, box, flip } = narrow
+    ? drawShape(el, slices, { cx: W * 0.53, cy: stage.offsetTop + 165, size: Math.min(W * 0.25, 125) })
+    : drawShape(el, slices, { cx: W * 0.7, cy: H * 0.47, size: Math.min(W * 0.16, 210) });
   const g = el.getContext("2d");
-  // Callouts: a ring on the model, a hairline, and the note at its end.
-  const call = (note, [x, y], nx, ny, right) => {
-    note.style.left = (right ? nx : nx - note.offsetWidth) + "px", note.style.top = ny - 10 + "px";
-    note.style.textAlign = right ? "left" : "right";
-    g.strokeStyle = "rgba(255,255,255,.75)", g.lineWidth = 1;
-    g.beginPath(), g.arc(x, y, 11, 0, 7), g.stroke();
-    g.fillStyle = "rgba(255,255,255,.22)", g.fill();
-    const a = Math.atan2(ny - y, nx - x);
-    g.beginPath(), g.moveTo(x + 11 * Math.cos(a), y + 11 * Math.sin(a)), g.lineTo(nx + (right ? -8 : 8), ny), g.stroke();
-  };
-  const mid = narrow ? 0.5 : 0.8, p = at(mid, 0, "hi"), q = at(mid, 0, "lo"), e = at(0.7, slices.length * (narrow ? 0.4 : 0.6) | 0, "hi"), y = (p[1] + q[1]) / 2;
-  call($("noteIn"), [(p[0] + q[0]) / 2, y], narrow ? W - 146 : W - 148, narrow ? stage.offsetTop + 256 : y, true);
-  call($("noteEdge"), e, narrow ? 146 : W * 0.635, narrow ? stage.offsetTop + 28 : e[1], false);
+  g.lineWidth = 1, g.lineCap = "round";
+  const line = ([a, b], [c, d]) => { g.beginPath(), g.moveTo(a, b), g.lineTo(c, d), g.stroke(); };
+
+  // Axes, from a corner just outside the solid.
+  const o = [-0.07, 0, -0.05], tip = [[0.27, 0, -0.05], [-0.07, 0.52, -0.05], [-0.07, 0, 0.42]];
+  g.font = `${narrow ? 11 : 12}px Geist, system-ui, sans-serif`;
+  g.strokeStyle = "rgba(255,255,255,.42)", g.fillStyle = "#c4c6ca";
+  ["Stock price", "Shares held", "Time"].forEach((name, i) => {
+    const from = box(...o), to = box(...tip[i]);
+    line(from, to);
+    const [a, b] = i === 0 && flip ? [to, from] : [from, to];    // the arrow points to higher values
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (const s of [-1, 1]) line(b, [b[0] - 6 * Math.cos(t + s * 0.5), b[1] - 6 * Math.sin(t + s * 0.5)]);
+    const half = g.measureText(name).width / 2;
+    g.textAlign = "center";
+    g.fillText(name, Math.max(12 + half, to[0] + [narrow ? 0 : 7 + half, 0, -4 - half][i]), to[1] + [narrow ? 16 : 6, -8, -7][i]);
+  });
+
+  // One slice through the front face: its top, its middle and its bottom each say what to do.
+  const x = 0.6, top = at(x, 0, "hi"), low = at(x, 0, "lo"), mid = [(top[0] + low[0]) / 2, (top[1] + low[1]) / 2];
+  g.strokeStyle = "#fff", g.lineWidth = 2;
+  line(top, low);
+  g.strokeStyle = "rgba(255,255,255,.75)", g.lineWidth = 1;
+  const right = W - $("noteIn").offsetWidth - (narrow ? 14 : 36), up = top[1] - (narrow ? 84 : 108), down = low[1] + (narrow ? 38 : 52);
+  line(top, [top[0], up]), line(mid, [right - 8, mid[1]]), line(low, [low[0], down]);
+  g.fillStyle = "#fff";
+  for (const [a, b] of [top, low]) g.beginPath(), g.arc(a, b, 3.5, 0, 7), g.fill();
+  const put = (id, left, y) => { $(id).style.left = left + "px", $(id).style.top = y + "px"; };
+  put("noteTop", top[0] - 6, up - $("noteTop").offsetHeight - 5);
+  put("noteIn", right, mid[1] - 10);
+  put("noteLow", low[0] - 6, down + 4);
 }
 const drawAll = () => { drawHero(); drawPath(); drawDist(); drawGap(); drawLeague(); drawMap(); };
 
