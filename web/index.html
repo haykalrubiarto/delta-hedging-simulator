@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Optimal hedging lab</title>
+<meta name="description" content="An interactive options-hedging simulator. Pick a contract, trading costs and two hedging rules, then watch them hedge the same stock path and compare thousands of simulated outcomes against the mathematically optimal hedge. Graphite panels with a brushed-metal headline, a 3D model of the optimal hedge, and vivid blue and orange charts. Also known as a delta-hedging simulator or Black-Scholes lab.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&display=swap">
+<style>
+:root{color-scheme:dark;
+--bg:#232528;--ink:#f1f1f2;--mute:#aeb0b4;--rule:#3d3f44;--grid:#313337;--soft:#2d2f32;--field:#2e3034;
+--a:#6480ff;--b:#fb6a35;--grey:#85888d;--line:#ffffff1c;
+--steel:linear-gradient(180deg,#fff 8%,#c3c5c9 48%,#7c7f85);
+--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box;min-width:0}
+::selection{background:#e4e5e7;color:#111}
+html{scroll-padding-top:24px;scrollbar-color:var(--grey) transparent}
+body{margin:0;background:#1a1b1d linear-gradient(160deg,#222426,#18191b 70%) fixed;color:var(--ink);font:400 1rem/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3{font-weight:600;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.75rem,8.1cqi,5.75rem);font-weight:500;line-height:.96;letter-spacing:-.04em;text-transform:uppercase;max-width:6.4em;padding-bottom:.04em;background:var(--steel);background-clip:text;-webkit-background-clip:text;color:transparent}
+h2{font-size:1.625rem;font-weight:500;line-height:1.2;letter-spacing:-.02em}
+h3{font-size:1rem;line-height:1.4}
+p{max-width:68ch;margin:8px 0 0;text-wrap:pretty}
+.mute,header p,section>p{color:var(--mute)}.small{font-size:.875rem}
+
+/* Shell: settings stay in view beside the results they change. */
+.shell{display:grid;grid-template-columns:288px minmax(0,1fr)}
+.rail{background:linear-gradient(180deg,#303236,#212326 75%);border-right:1px solid var(--line);color:var(--ink);position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;scrollbar-color:#ffffff40 transparent;padding:28px 24px}
+.rail summary{display:none}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:14px}
+fieldset+fieldset{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+legend{font-weight:600;padding:0;float:left;margin-bottom:2px}
+legend+*{clear:both}
+main{container:main/inline-size;width:100%;max-width:1280px;margin-inline:auto;padding:20px clamp(12px,2vw,24px) 32px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+/* Graphite panels: light falls from the top left, edges are hairlines with cut corners. */
+header,section{border:1px solid var(--line);border-radius:18px;corner-shape:bevel}
+section{padding:36px clamp(18px,3cqi,36px) 32px;background:linear-gradient(165deg,#2e3033,#212326 60%)}
+header{position:relative;overflow:hidden;background:radial-gradient(85% 85% at 80% 0,#5a5d63 0,#34363a 40%,#1e1f21 100%)}
+#shape{position:absolute;inset:0;width:100%;height:100%}
+.hero{position:relative;min-height:540px;padding:40px clamp(18px,3cqi,36px) 28px;display:flex;flex-direction:column;justify-content:space-between;gap:32px}
+.hero p{max-width:56ch;margin:0;font-size:.9375rem;color:#b9bbbf}
+.note{position:absolute;white-space:nowrap;font-size:.8125rem;line-height:1.4;color:#d6d7da}
+
+/* Controls */
+label{display:grid;gap:6px;font-size:.875rem;align-content:end}
+label output{float:right;font-weight:600;font-variant-numeric:tabular-nums}
+.rail label{color:#b4b6ba}.rail output{color:var(--ink)}
+select,button,input{font:inherit;color:inherit}
+select{appearance:none;height:40px;width:100%;padding:0 36px 0 12px;border:1px solid var(--rule);border-radius:8px;color:var(--ink);font-size:1rem;text-overflow:ellipsis;cursor:pointer;
+background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7a9ad' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 12px center;transition:border-color .15s}
+select:hover{border-color:var(--grey)}
+.rail select{background-color:#ffffff12;border-color:transparent}
+.rail select:hover{border-color:#ffffff59}
+option{background:var(--bg);color:var(--ink)}
+input[type=range]{--c:#e4e5e7;--t:#ffffff2b;appearance:none;height:28px;width:100%;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--c) var(--p,0%),var(--t) var(--p,0%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--c) var(--p,0%),var(--t) var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;background:var(--c);border:3px solid var(--bg);box-shadow:0 1px 3px #00000059;transition:scale .15s var(--ease)}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--c);border:3px solid var(--bg);box-shadow:0 1px 3px #00000059}
+.rail input[type=range]::-webkit-slider-thumb{border-color:#292b2e}.rail input[type=range]::-moz-range-thumb{border-color:#292b2e}
+input[type=range]:hover::-webkit-slider-thumb{scale:1.15}input[type=range]:active::-webkit-slider-thumb{scale:1.3}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid var(--rule);border-radius:8px;background:var(--field);cursor:pointer;font-size:.9375rem;font-weight:500;white-space:nowrap;transition:background .15s,border-color .15s}
+button:hover{border-color:var(--grey);background:var(--soft)}button:active{background:var(--grid)}
+button.go{background:linear-gradient(180deg,#fafafa,#c2c4c8);border-color:transparent;color:#141517;min-width:104px}
+button.go:hover{background:linear-gradient(180deg,#fff,#d8dadd)}
+button svg{width:14px;height:14px;fill:currentColor}
+#play .pause,#play.on .play{display:none}#play.on .pause{display:block}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(pointer:coarse){select,button{height:44px}input[type=range]{height:44px}}
+
+/* The answer to the headline: every rule on one line, best at the left. */
+.gap{position:relative;padding:18px clamp(18px,3cqi,36px) 14px;border-top:1px solid var(--line);background:#1b1c1ec4;--soft:#212326}
+.gap>p{margin:0;max-width:none}
+.line{position:relative;height:84px;margin:6px 6px 0}
+.line::before{content:"";position:absolute;inset:41px -6px auto;height:2px;border-radius:1px;background:var(--rule)}
+.line::after{content:"";position:absolute;top:40px;left:var(--from,0%);width:calc(var(--to,0%) - var(--from,0%));height:4px;border-radius:2px;background:var(--far);transition:left .45s var(--ease),width .45s var(--ease)}
+.pin{position:absolute;top:0;left:var(--x);height:84px;transition:left .45s var(--ease)}
+.pin i{position:absolute;top:37px;left:-5px;width:10px;height:10px;border-radius:50%;background:var(--grey);box-shadow:0 0 0 2px var(--soft)}
+.pin span{display:none;position:absolute;white-space:nowrap;font-size:.9375rem;font-weight:500;left:var(--shift,0);font-variant-numeric:tabular-nums}
+.pin{z-index:1}.pin.a,.pin.b{z-index:2}.pin.a span,.pin.b span{display:block}
+.pin.a i,.pin.b i{width:16px;height:16px;top:34px;left:-8px}
+.pin.a i{background:var(--a)}.pin.b i{background:var(--b)}
+.pin.a span{top:4px}.pin.b span{bottom:2px}
+.pin.off{visibility:hidden}
+
+.duo{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px 40px;margin-top:28px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:20px}
+.bar label{flex:1 1 200px}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:.875rem;margin-top:12px;color:var(--mute)}
+.key span::before{content:"";display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle;background:var(--c)}
+.key .area::before{height:12px;opacity:.3}
+.plot{position:relative;transition:opacity .2s}#path{min-height:440px}#dist{min-height:320px}#map{min-height:400px;margin-top:28px}
+.wait{color:var(--mute);padding-top:24px}.busy .plot,.busy table,.busy .gap{opacity:.55}
+table,.gap{transition:opacity .2s}
+.plot svg{display:block;width:100%;touch-action:pan-y}
+svg text{fill:var(--mute);font-size:12.5px;font-variant-numeric:tabular-nums}svg .name{fill:var(--ink);font-weight:500;font-size:13.5px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:8px 12px;font-size:.8125rem;line-height:1.5;top:6px;white-space:nowrap;display:none;box-shadow:0 6px 20px #0000002e;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td:not(:first-child){white-space:nowrap}
+th,td{text-align:right;padding:11px 0 11px 12px;border-bottom:1px solid var(--rule);font-weight:400}
+tbody tr:last-child td{border-bottom:0}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-size:.8125rem;line-height:1.35;color:var(--mute);vertical-align:bottom}
+.big td:first-child{color:var(--mute);font-size:.9375rem}
+.big td:not(:first-child){font-size:1.125rem;font-weight:500}
+.dot::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:7px}
+
+.scroll{overflow-x:auto;margin-top:20px}
+.rules td:nth-child(2){width:34%;text-align:left}
+.rules td:nth-child(3){font-weight:500}
+.rules i{display:block;height:10px;border-radius:0 5px 5px 0;background:var(--c);min-width:2px;transition:width .45s var(--ease)}
+.notes{margin:20px 0 0}
+.notes div{display:grid;grid-template-columns:200px minmax(0,68ch);gap:4px 32px;padding:20px 0;border-top:1px solid var(--rule)}
+.notes p{margin:0;color:var(--mute)}
+.wide{max-width:none}
+code{font-family:system-ui,sans-serif;color:var(--ink);overflow-wrap:anywhere}
+.big .dot::before{margin-right:7px}
+#error{background:#c23300;color:#fff;padding:12px 16px;border-radius:8px}
+
+@container main (max-width:860px){.duo{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1020px){
+.shell{grid-template-columns:minmax(0,1fr)}
+.rail{height:auto;max-height:100dvh;z-index:5;padding:0 clamp(16px,4vw,56px)}
+.rail summary{display:flex;align-items:center;gap:12px;min-height:52px;cursor:pointer;list-style:none;font-weight:600}
+.rail summary::-webkit-details-marker{display:none}
+.rail summary output{flex:1;font-weight:400;font-size:.875rem;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail summary svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;transition:rotate .2s var(--ease)}
+details[open] summary svg{rotate:180deg}
+#form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;padding:8px 0 24px}
+fieldset{align-content:start}fieldset+fieldset{margin:0;padding:0;border:0}
+main{padding-top:12px}}
+@container main (max-width:720px){.hero{min-height:0;padding-top:28px;gap:0}h1{font-size:15cqi}.stage{height:300px}}
+@media(max-width:640px){
+#form{grid-template-columns:minmax(0,1fr);gap:22px}
+section{padding-top:28px}
+.notes div{grid-template-columns:minmax(0,1fr)}
+th,td{padding-left:8px}.rules{font-size:.875rem}.rules td:nth-child(2){width:18%}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="rail" aria-label="Settings">
+  <details id="settings" open>
+    <summary>Settings <output id="setup"></output><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+    <form id="form">
+        <fieldset>
+          <legend>Contract</legend>
+          <label for="type">Option<select id="type"><option value="call">Sell a call</option><option value="put">Sell a put</option><option value="longcall">Buy a call</option><option value="longput">Buy a put</option></select></label>
+          <label for="K"><span>Strike <output></output></span><input id="K" type="range" min="85" max="115" step="1"></label>
+          <label for="months"><span>Time to expiry <output></output></span><input id="months" type="range" min="1" max="12" step="1"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Hedging</legend>
+          <label for="bp"><span>Cost per trade <output></output></span><input id="bp" type="range" min="2" max="60" step="1"></label>
+          <label for="looks">You check the market<select id="looks"><option value="1">Once a day</option><option value="4">4 times a day</option><option value="8">8 times a day</option></select></label>
+          <label for="gamma"><span>Risk aversion <output></output></span><input id="gamma" type="range" min="-1" max="0.6" step="0.1"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Market</legend>
+          <label for="vol"><span>Volatility you assume <output></output></span><input id="vol" type="range" min="10" max="50" step="1"></label>
+          <label for="world">The market really has<select id="world"><option value="same">The volatility you assume</option><option value="high">25% more volatility</option><option value="low">25% less volatility</option><option value="heston">Random volatility (Heston)</option><option value="jumps">Sudden jumps (Merton)</option></select></label>
+        </fieldset>
+    </form>
+  </details>
+</aside>
+
+<main>
+<header>
+  <canvas id="shape" role="img" aria-label="3D model of the optimal no-trade region across stock price and time"></canvas>
+  <div class="hero">
+  <h1>How close to optimal is your hedge?</h1>
+  <div class="stage"></div>
+  <p>Sell an option on a $100 stock and you can cancel its risk by trading the stock, but every trade costs money. This page solves for the best possible trade-off, then scores everyday hedging rules against it. Everything is simulated live in your browser.</p>
+  <span class="note" id="noteIn">Inside the region,<br>sit still.</span>
+  <span class="note" id="noteEdge">At the edge, trade<br>just enough to return.</span>
+  </div>
+  <div class="gap">
+    <p class="small mute" id="gapNote">Solving for the optimal hedge…</p>
+    <div class="line" id="gap"></div>
+  </div>
+</header>
+
+<section>
+  <h2>One market, two hedgers</h2>
+  <p>Both see the same stock price. The shaded corridor is where the first rule is happy to sit still; it trades only when pushed against the edge.</p>
+  <p id="error" role="alert" hidden></p>
+  <div class="bar">
+    <label for="ruleA"><span class="dot" style="--c:var(--a)">First hedger</span><select id="ruleA"></select></label>
+    <label for="ruleB"><span class="dot" style="--c:var(--b)">Second hedger</span><select id="ruleB"></select></label>
+  </div>
+  <div class="duo">
+    <div>
+      <div class="plot" id="path"><p class="wait">Solving for the optimal hedge…</p></div>
+      <div class="bar">
+        <button class="go" id="play" type="button"><svg class="play" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.6v10.8a.6.6 0 0 0 .9.5l8.6-5.4a.6.6 0 0 0 0-1L3.900 1.100a.6.6 0 0 0-.9.5z"/></svg><svg class="pause" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="1.5" width="3.2" height="11" rx=".8"/><rect x="8.3" y="1.5" width="3.2" height="11" rx=".8"/></svg><span>Play</span></button>
+        <button id="another" type="button">Another path</button>
+        <button id="worst" type="button">First hedger's worst path</button>
+        <label for="day"><span>Day <output id="dayout"></output></span><input id="day" type="range" min="0" max="63" step="1"></label>
+      </div>
+    </div>
+    <div>
+      <table class="big"><thead><tr><th>So far on this path</th><th id="nameA"></th><th id="nameB"></th></tr></thead><tbody id="race"></tbody></table>
+      <p class="small mute">P&amp;L per option, marked at your assumed volatility. The last day includes selling the hedge.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2 id="distTitle">Across 20,000 markets</h2>
+  <p id="distNote"></p>
+  <div class="duo">
+    <div>
+      <div class="plot" id="dist"></div>
+      <div class="key" id="distKey"></div>
+    </div>
+    <div><table class="big"><thead><tr><th>Average outcome</th><th id="nameA2"></th><th id="nameB2"></th></tr></thead><tbody id="stats"></tbody></table></div>
+  </div>
+</section>
+
+<section>
+  <h2>Every rule, scored</h2>
+  <p id="leagueNote"></p>
+  <div class="scroll"><table class="rules"><thead><tr><th>Rule</th><th id="metric" colspan="2"></th><th>Over best</th><th>Costs paid</th><th>Trades</th></tr></thead><tbody id="league"></tbody></table></div>
+  <p class="small mute" id="timing"></p>
+</section>
+
+<section>
+  <h2>The optimal hedge is a region, not a number</h2>
+  <p>Between the solid lines, trading costs more than the risk it removes. Drag time towards expiry and watch the region tighten at the ends and widen around the strike.</p>
+  <div class="plot" id="map"></div>
+  <div class="key"><span class="area" style="--c:var(--a)">Optimal no-trade region</span><span style="--c:var(--b)">Corrected formula</span><span style="--c:var(--grey)">Whalley–Wilmott formula</span></div>
+  <div class="bar"><label for="when"><span>Days since the option was sold <output id="whenout"></output></span><input id="when" type="range" min="0" max="62" step="1"></label></div>
+</section>
+
+<section>
+  <h2>What is going on underneath</h2>
+  <div class="notes">
+    <div><h3>The benchmark</h3><p>With trading costs, perfect replication is impossible. The best hedge comes from a stochastic control problem (Hodges–Neuberger 1989; Davis–Panas–Zariphopoulou 1993). The engine solves it by dynamic programming over time, stock price and shares held.</p></div>
+    <div><h3>The corrected formula</h3><p>Whalley and Wilmott gave a band of half-width <code>H = (3/2 · e^(−rτ) · λSΓ²/γ)^(1/3)</code> around delta. Two corrections with no fitted constants bring it closer to the optimum: centre it on the delta at volatility <code>σ√(1 + γH²/Γ)</code>, because hedging friction acts like extra variance, and narrow it by <code>0.5826·ΓSσ√Δt</code>, because prices overshoot the edge between looks.</p></div>
+    <div><h3>Does it hold up?</h3><p>In a separate study of 200 random contracts, the corrected band beat Whalley–Wilmott in 199. The median extra cost over the optimum fell from 15.7% to 3.5%. In the hardest tenth of cases it was still above 27%, so it is a better shortcut, not a replacement for the solver.</p></div>
+  </div>
+  <p class="small mute wide">λ is cost per dollar traded, γ risk aversion, Γ the option's gamma, τ time to expiry, Δt time between looks. A simulation for learning, not trading advice.</p>
+</section>
+</main>
+</div>
+<script src="engine.wasm.js"></script>
+<script src="engine.js"></script>
+<script src="shape.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

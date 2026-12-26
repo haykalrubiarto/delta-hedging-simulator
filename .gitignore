@@ -1,0 +1,8 @@
+.venv/
+build/
+__pycache__/
+.pytest_cache/
+.DS_Store
+web/engine.wasm
+.hypothesis/
+data/

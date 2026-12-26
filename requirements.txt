@@ -1,0 +1,7 @@
+numpy
+scipy
+matplotlib
+pytest
+hypothesis
+# C++ -> WebAssembly compiler for the browser lab (only needed for `make wasm`)
+ziglang
