@@ -10,7 +10,7 @@ import realdata as rd
 import scenarios as sc
 import theory
 from deltahedge import simulate
-from run_all import BLUE, GREY, INK, MUTED, OUT, plt, save
+from run_all import BLUE, GREY, OUT, PALE, panel, plot_area, save
 
 
 def scenario_table():
@@ -41,6 +41,21 @@ def cost_table():
     return rows
 
 
+def slope_figure(ns, sd, exact):
+    fig = panel(10, 5, PALE, "Hedging four times as often halves the error",
+                "Spread of the hedging error with no trading costs, 400,000 paths per dot")
+    ax = plot_area(fig, 1, 1.4, 8.6, 2.8)
+    ax.plot(ns, exact, color=GREY, lw=2.4, label="Exact theory")
+    ax.scatter(ns, sd, s=90, color=BLUE, edgecolor=PALE, linewidth=1.5, zorder=2, label="Simulated")
+    ax.set_xscale("log", base=2), ax.set_yscale("log", base=2)
+    ax.set_xticks(ns, [str(n) for n in ns])
+    ticks = [0.15, 0.3, 0.6, 1.2]
+    ax.set_yticks(ticks, [f"${t:.2f}" for t in ticks])
+    ax.minorticks_off(), ax.grid(axis="y"), ax.legend(fontsize=13)
+    ax.set_xlabel("Rebalances over 3 months (both scales are logarithmic)", loc="left")
+    save(fig, "hedging_error.png")
+
+
 def slope_chart():
     ns = np.array([8, 16, 32, 64, 128, 256, 512])
     runs = [simulate(sc.BASE.with_(steps=int(n), paths=400_000, seed=11)).pnl for n in ns]
@@ -50,21 +65,7 @@ def slope_chart():
     x = np.log(ns) - np.log(ns).mean()
     slope_se = float(np.sqrt(np.sum((x * se / sd) ** 2)) / np.sum(x**2))
 
-    fig, ax = plt.subplots(figsize=(7, 4))
-    ax.plot(ns, exact, color=GREY, zorder=1, label=f"Exact theory (slope {slope(exact):.3f})")
-    ax.scatter(ns, sd, s=52, color=BLUE, edgecolor="white", linewidth=1.5, zorder=2,
-               label=f"Simulated, 400,000 paths each (slope {slope(sd):.3f})")
-    ax.set_xscale("log", base=2), ax.set_yscale("log", base=2)
-    ax.set_xticks(ns, [str(n) for n in ns])
-    ticks = [0.15, 0.3, 0.6, 1.2]
-    ax.set_yticks(ticks, [f"${t:.2f}" for t in ticks])
-    ax.minorticks_off()
-    ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
-    ax.set_xlabel("Rebalances over 3 months (log scale)")
-    ax.set_ylabel("Std dev of hedging error (log scale)")
-    ax.set_title("Hedging four times as often halves the error", color=INK)
-    ax.legend(loc="upper right", labelcolor=MUTED)
-    save(fig, "hedging_error.png")
+    slope_figure(ns, sd, exact)
     print(f"\nslope {slope(sd):.4f} +/- {slope_se:.4f}, exact theory over the same range {slope(exact):.4f}")
     return dict(n=ns.tolist(), sd=sd.tolist(), exact=exact.tolist(), slope=slope(sd), slope_se=slope_se,
                 exact_slope=slope(exact))

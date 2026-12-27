@@ -14,18 +14,21 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
-from deltahedge import Market, black_scholes, mc_price, simulate, solve_optimal  # noqa: E402
+from deltahedge import Market, black_scholes, mc_price, replay, simulate, solve_optimal  # noqa: E402
 from reference import hedge_pnl  # noqa: E402
 
 OUT = ROOT / "results"
-INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
-BLUE, ORANGE, AQUA, GREY = "#257de0", "#f47230", "#00b894", "#b5b5b5"
+# Same colors as web/index.html. Blue is the better hedge, red is hedging on a clock, yellow marks a result.
+INK, MUTED, GRID, GREY = "#17171c", "#4a4a50", "#17171c24", "#9fa3a4"
+BLUE, RED, YELLOW, SHADE = "#1846b8", "#b81f36", "#ffe04a", "#bccaf0"
+STONE, PALE, COOL = "#dddcd7", "#ecebe7", "#d2d8da"
 plt.rcParams.update({
-    "figure.dpi": 160, "font.family": ["Helvetica Neue", "Arial", "sans-serif"], "font.size": 10,
-    "axes.edgecolor": GREY, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
-    "axes.spines.top": False, "axes.spines.right": False, "axes.titlesize": 12,
-    "axes.titleweight": "bold", "axes.titlelocation": "left", "axes.titlepad": 12,
-    "text.color": INK, "legend.frameon": False, "lines.linewidth": 2, "axes.axisbelow": True})
+    "figure.dpi": 170, "font.family": ["Avenir Next", "Helvetica Neue", "Arial", "sans-serif"], "font.size": 12,
+    "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.facecolor": "none", "axes.axisbelow": True, "grid.color": GRID, "grid.linewidth": 0.9,
+    **{f"axes.spines.{side}": False for side in ("top", "right", "bottom", "left")},
+    **{f"{axis}tick.{kind}.size": 0 for axis in "xy" for kind in ("major", "minor")},
+    "lines.linewidth": 2, "lines.solid_capstyle": "round", "legend.frameon": False})
 
 # Sell a 3-month at-the-money call; look once a trading day; pay 20bp per trade.
 DAILY = Market(steps=63, paths=1_000_000)
@@ -41,8 +44,32 @@ def tuned(m, policy, field, grid):
     return m.with_(policy=policy, seed=TEST, **{field: best}), best
 
 
+def panel(width, height, color, title="", note=""):
+    """A colored card with its heading. Sizes are in inches."""
+    fig = plt.figure(figsize=(width, height), facecolor=color)
+    write(fig, 0.4, 0.38, title, fontsize=18, weight=600)
+    write(fig, 0.4, 0.82, note, color=MUTED)
+    return fig
+
+
+def write(fig, x, y, text, **style):
+    """Text whose top left corner is x, y inches from the top left of the card."""
+    w, h = fig.get_size_inches()
+    return fig.text(x / w, 1 - y / h, text, va="top", **style)
+
+
+def plot_area(fig, x, y, width, height):
+    w, h = fig.get_size_inches()
+    return fig.add_axes((x / w, 1 - (y + height) / h, width / w, height / h))
+
+
+def percent_axis(axis, ticks):
+    axis.set_ticks(ticks, [f"{t:g}%" for t in ticks])
+    axis.set_minor_locator(matplotlib.ticker.NullLocator())
+
+
 def save(fig, name):
-    fig.savefig(OUT / name, bbox_inches="tight", facecolor="white")
+    fig.savefig(OUT / name)
     plt.close(fig)
 
 
@@ -85,19 +112,59 @@ def league_table():
         r = best if mm.policy == "optimal" else simulate(mm)
         out.append(dict(rule=label, tuned=v, ce=r.ce, regret=100 * (r.ce / best.ce - 1), std=r.std,
                         cvar95=r.cvar95, cost=r.cost, trades=r.trades))
-    fig, ax = plt.subplots(figsize=(8, 3.6))
-    show = out[1:]
-    y = np.arange(len(show))[::-1]
-    ax.barh(y, [d["regret"] for d in show], height=0.62,
-            color=[BLUE if "this project" in d["rule"] else GREY for d in show])
-    for yy, d in zip(y, show):
-        ax.text(d["regret"] + 1.2, yy, f"{d['regret']:.1f}%", va="center")
-    ax.set_yticks(y, [d["rule"] for d in show], color=INK)
-    ax.tick_params(axis="y", length=0)
-    ax.set_xlabel("Extra hedging cost over the mathematical optimum (%)")
-    ax.set_title("How much each hedging rule leaves on the table")
-    save(fig, "regret.png")
     return {"premium": bs_price(m), "solver_value": opt.price - bs_price(m), "rows": out}, opt
+
+
+def sentence_figure(opt, rows, path=157):
+    """The headline as a sentence, above one simulated path hedged both ways."""
+    m = DAILY.with_(seed=TEST, paths=path + 1)
+    best, daily = m.with_(policy="optimal"), m.with_(policy="fixed")
+    a, b = replay(best, path, opt), replay(daily, path)
+    trades = [int(simulate(x, o).n_trades[path]) for x, o in ((daily, None), (best, opt))]
+    extra = next(d["regret"] for d in rows if d["rule"] == "Black-Scholes every day")
+
+    fig = panel(10, 5.7, STONE)
+    lines = [[("Hedging to", INK, None), (" delta every day ", RED, "#f0ccd0"), ("costs", INK, None)],
+             [(f" {extra:.1f}% more ", INK, YELLOW), ("than", INK, None),
+              (" the best possible hedge ", BLUE, "#c9d4ee")]]
+    for y, line in zip((0.45, 1.19), lines):
+        t = None
+        for text, color, fill in line:
+            box = dict(fc=fill or "none", ec="none", boxstyle="round,pad=0.02,rounding_size=0.12")
+            style = dict(fontsize=29, weight=500, color=color, bbox=box)
+            t = write(fig, 0.4, y, text, **style) if t is None else fig.axes[0].annotate(
+                text, (1, 0), (10, 0), xycoords=t, textcoords="offset points", va="bottom", **style)
+            if not fig.axes:
+                plot_area(fig, 0.8, 2.25, 6.9, 2.7)
+    ax, day = fig.axes[0], np.arange(m.steps)
+    ax.fill_between(day, a["lo"][:-1], a["hi"][:-1], color=SHADE, lw=0)
+    ax.plot(day, b["delta"][:-1], color=RED, lw=1.5)
+    ax.step(day, a["y"][:-1], where="post", color=BLUE, lw=2.2)
+    ax.set(xlim=(0, day[-1]), ylim=(-0.03, 1.06))
+    ax.set_xticks([0, 20, 40, 60], ["Day 0", "20", "40", "60"]), ax.set_yticks([0, 0.5, 1], ["0", "0.5", "1"])
+    ax.grid(axis="y")
+    for y, name, color, note in ((2.35, "Delta every day", RED, f"{trades[0]} trades"),
+                                 (3.15, "Optimal", BLUE, f"{trades[1]} trades"),
+                                 (3.95, "Shaded: do nothing", INK, "Trading here costs\nmore than it saves")):
+        write(fig, 7.95, y, name, color=color, fontsize=13, weight="bold")
+        write(fig, 7.95, y + 0.27, note, color=MUTED, linespacing=1)
+    write(fig, 0.8, 5.28, "Shares held against one sold call, on one simulated path", color=MUTED, fontsize=11)
+    save(fig, "hedge_path.png")
+
+
+def regret_figure(rows):
+    show = sorted((d for d in rows if d["regret"] > 0), key=lambda d: -d["regret"])
+    ours = next(d["regret"] for d in show if "this project" in d["rule"])
+    fig = panel(10, 4.7, PALE, f"The corrected band gets within {ours:.1f}%, with nothing tuned",
+                "Extra cost of each rule over the best possible hedge")
+    ax = plot_area(fig, 3.95, 1.35, 5.7, 3)
+    colors = {"Corrected band (this project), untuned": BLUE, "Black-Scholes every day": RED}
+    bars = ax.barh([d["rule"].replace("Whalley-", "Whalley–").replace("Black-", "Black–") for d in show],
+                   [d["regret"] for d in show], height=0.5, color=[colors.get(d["rule"], GREY) for d in show])
+    ax.bar_label(bars, fmt="%.1f%%", padding=6, fontsize=13, weight="bold", color=INK)
+    ax.tick_params(axis="y", labelsize=13, labelcolor=INK, pad=8)
+    ax.set_xticks([]), ax.margins(x=0.12, y=0.02)
+    save(fig, "regret.png")
 
 
 def region_figure():
@@ -109,16 +176,17 @@ def region_figure():
     g = [black_scholes(s, m.K, tau, m.r, m.sigma_h) for s in S]
     d, gam = np.array([x["delta"] for x in g]), np.array([x["gamma"] for x in g])
     H = (1.5 * np.exp(-m.r * tau) * m.cost * S * gam**2 / m.gamma) ** (1 / 3)
-    fig, ax = plt.subplots(figsize=(8, 4.2))
-    ax.fill_between(S, opt.lo[i][keep], opt.hi[i][keep], color=BLUE, alpha=0.22, lw=0,
-                    label="Optimal no-trade region")
+    fig = panel(5, 5.3, COOL, "Where the best hedge does nothing")
+    ax = plot_area(fig, 0.95, 1.55, 3.65, 3)
+    ax.fill_between(S, opt.lo[i][keep], opt.hi[i][keep], color="#8fa9e6", lw=0, label="Optimal region")
+    ax.plot(S, d - H, color=INK, lw=1.6, label="Whalley–Wilmott"), ax.plot(S, d + H, color=INK, lw=1.6)
     ax.plot(S, opt.lo[i][keep], color=BLUE), ax.plot(S, opt.hi[i][keep], color=BLUE)
-    ax.plot(S, d - H, color=ORANGE, ls=(0, (4, 2)), lw=1.6, label="Whalley-Wilmott band")
-    ax.plot(S, d + H, color=ORANGE, ls=(0, (4, 2)), lw=1.6)
-    ax.plot(S, d, color=INK, lw=1.2, label="Black-Scholes delta")
-    ax.grid(color=GRID, lw=0.8), ax.legend(loc="upper left")
-    ax.set_xlabel("Stock price ($), strike 100, six weeks to expiry"), ax.set_ylabel("Shares held")
-    ax.set_title("The optimal hedge is a region, and it is not centred on delta")
+    ax.plot(S, d, color="white", lw=1.6, label="Delta")
+    ax.set_xticks([85, 95, 105, 115], ["$85", "$95", "$105", "$115"])
+    ax.set_yticks([0, 0.5, 1], ["0", "0.5", "1 share"]), ax.grid(axis="y")
+    fig.legend(loc="upper left", bbox_to_anchor=(0.08, 0.835), ncols=3, fontsize=11, borderpad=0, borderaxespad=0,
+               handlelength=1.1, handletextpad=0.5, columnspacing=1.1)
+    ax.set_xlabel("Stock price, strike $100, six weeks to expiry", fontsize=11, loc="left")
     save(fig, "no_trade_region.png")
 
 
@@ -130,16 +198,24 @@ def frontier(opt):
         "Corrected band": [m.with_(policy="corrected", gamma=g) for g in np.geomspace(0.12, 60, 10)]}
     pts = {k: [(r.cost, r.std) for r in map(simulate, v)] for k, v in curves.items()}
     o = simulate(m.with_(policy="optimal"), opt)
-    fig, ax = plt.subplots(figsize=(8, 4.2))
-    for (name, p), c in zip(pts.items(), (GREY, ORANGE, BLUE)):
-        x, y = zip(*p)
-        ax.plot(x, y, "o-", color=c, ms=5, mec="white", mew=0.8, label=name)
-    ax.plot(o.cost, o.std, "D", color=INK, ms=8, mec="white", label="Optimal at risk aversion 1")
-    ax.grid(color=GRID, lw=0.8), ax.legend()
-    ax.set_xlabel("Average transaction cost ($ per option)"), ax.set_ylabel("Standard deviation of P&L ($)")
-    ax.set_title("Bands buy the same risk reduction for less")
-    save(fig, "frontier.png")
     return {k: [list(q) for q in v] for k, v in pts.items()} | {"optimal": [o.cost, o.std]}
+
+
+def frontier_figure(pts):
+    fig = panel(10, 5.4, COOL, "Bands buy the same risk reduction for less",
+                "Each dot is one setting of a rule. Down and to the left is better.")
+    ax = plot_area(fig, 1, 1.4, 8.6, 3.2)
+    for name, label, color in (("Black-Scholes clock", "Delta on a clock", RED),
+                               ("Whalley-Wilmott band", "Whalley–Wilmott band", INK),
+                               ("Corrected band", "Corrected band", BLUE)):
+        ax.plot(*zip(*pts[name]), "o-", color=color, ms=7, mec=COOL, mew=1.2, label=label)
+    ax.plot(*pts["optimal"], "D", color=YELLOW, ms=10, mec=INK, mew=1.4, label="Optimal at risk aversion 1")
+    ax.xaxis.set_major_formatter("${x:.2f}"), ax.yaxis.set_major_formatter("${x:.2f}")
+    ax.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.5))
+    ax.grid(axis="y"), ax.legend(fontsize=13, frameon=True, facecolor=COOL, edgecolor="none", framealpha=1)
+    ax.set_xlabel("Average transaction cost per option", loc="left")
+    ax.set_ylabel("Standard deviation of P&L", loc="bottom")
+    save(fig, "frontier.png")
 
 
 def random_contracts(n=200):
@@ -166,18 +242,16 @@ def random_contracts(n=200):
 
 
 def scatter_figure(rc):
-    a = np.array(rc["scatter"]).clip(0.02)
-    fig, ax = plt.subplots(figsize=(5.4, 5))
-    lim = (0.1, 1.3 * a.max())
-    ax.plot(lim, lim, color=GREY, lw=1.2)
-    ax.plot(a[:, 0], a[:, 1], "o", color=BLUE, ms=6, mec="white", mew=0.7, alpha=0.9)
-    ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim)
-    for ax_ in (ax.xaxis, ax.yaxis):
-        ax_.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}%"))
-    ax.text(0.97, 0.05, "below the line:\ncorrected rule is better", transform=ax.transAxes, ha="right", color=MUTED)
-    ax.set_xlabel("Whalley-Wilmott: cost over optimum"), ax.set_ylabel("Corrected band: cost over optimum")
-    ax.set_title(f"{rc['n']} random contracts")
-    ax.grid(color=GRID, lw=0.8)
+    a = np.array(rc["scatter"])
+    fig = panel(5, 5.3, STONE, f"Better on {rc['corrected_beats_ww']} of {rc['n']} contracts",
+                "Below the line, the corrected band wins")
+    ax = plot_area(fig, 0.95, 1.55, 3.65, 3)
+    ax.set(xscale="log", yscale="log", xlim=(2, 400), ylim=(0.18, 400))
+    ax.plot((2, 400), (2, 400), color=INK, lw=1.4)
+    ax.scatter(*a.T, s=44, color=BLUE, edgecolor=STONE, lw=0.8, zorder=3)
+    percent_axis(ax.xaxis, [3, 10, 30, 100, 300]), percent_axis(ax.yaxis, [0.3, 1, 3, 10, 30, 100, 300])
+    ax.grid()
+    ax.set_xlabel("Whalley–Wilmott, cost over optimum", fontsize=11, loc="left")
     save(fig, "random_contracts.png")
 
 
@@ -231,8 +305,11 @@ def main():
     OUT.mkdir(exist_ok=True)
     res = {"validation": validation()}
     res["league_table"], opt = league_table()
+    sentence_figure(opt, res["league_table"]["rows"])
+    regret_figure(res["league_table"]["rows"])
     region_figure()
     res["frontier"] = frontier(opt)
+    frontier_figure(res["frontier"])
     res["wrong_model"] = wrong_model(opt)
     res["pnl_explain"] = pnl_explain()
     res["random_contracts"] = random_contracts()
