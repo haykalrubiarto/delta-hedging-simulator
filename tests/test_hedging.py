@@ -45,10 +45,12 @@ def test_discrete_hedging_error_follows_derman_kamal(n):
 
 
 @pytest.mark.parametrize("world", [
-    dict(world="heston"), dict(world="merton", jump_rate=2.0, jump_mean=-0.05, jump_std=0.05)])
+    dict(world="heston"), dict(world="merton", jump_rate=2.0, jump_mean=-0.05, jump_std=0.05),
+    dict(world="merton", jump_rate=20.0, jump_mean=-0.1, jump_std=0.1, T=1.0, steps=63)])
 def test_other_worlds_are_martingales_under_risk_neutral_drift(world):
-    # A static one-share hedge earns nothing on average if the drift is right.
-    m = BASE.with_(cost=0.0, policy="band", width=0.0, is_call=True, K=1.0, steps=250, **world)
+    # A sold call that always pays is a short share, which earns nothing on average if the drift is
+    # right. It must stay unhedged: a hedge would cancel any drift error too.
+    m = BASE.with_(**{"cost": 0.0, "policy": "unhedged", "K": 1.0, "steps": 250, **world})
     r = simulate(m)
     assert abs(r.mean) < 4 * r.se + 1e-9
 

@@ -3,6 +3,8 @@
 Tolerances follow test_part1_correctness.py: 4 standard errors for random results and a few
 rounding units for closed forms. Properties such as "gamma is never negative" get no tolerance.
 """
+import copy
+import pickle
 import subprocess
 import sys
 from pathlib import Path
@@ -251,7 +253,8 @@ markets = st.builds(
     Market, S0=st.floats(1, 1000), K=st.floats(1, 1000), T=st.floats(0.01, 3), r=st.floats(-0.05, 0.15),
     is_call=st.booleans(), position=st.sampled_from([-1.0, 1.0]), sigma_h=st.floats(0.02, 1.5),
     world=st.sampled_from(["gbm", "heston", "merton"]), mu=st.floats(-0.3, 0.3), sigma=st.floats(0.02, 1.5),
-    jump_rate=st.floats(0, 3), jump_mean=st.floats(-0.2, 0.2), jump_std=st.floats(0, 0.2),
+    jump_rate=st.floats(0, 1 / 3),  # with T <= 3, at most one expected jump per step
+    jump_mean=st.floats(-0.2, 0.2), jump_std=st.floats(0, 0.2),
     cost=st.floats(0, 0.02), gamma=st.floats(0.01, 5),
     policy=st.sampled_from(["unhedged", "fixed", "leland", "band", "ww", "recentred", "corrected"]),
     every=st.integers(1, 10), width=st.floats(0, 1), steps=st.integers(1, 80), paths=st.just(300),
@@ -321,11 +324,27 @@ def test_fast_functions_do_not_hide_nan():
 
 
 @pytest.mark.parametrize("kw", [dict(seed=2**53 + 2), dict(seed=1.5), dict(threads=-1), dict(gamma=-1), dict(T=0),
-                                dict(r=float("inf")), dict(S0="100x"), dict(is_call=2), dict(theta=-0.01), dict(steps=None)],
+                                dict(r=float("inf")), dict(S0="100x"), dict(is_call=2), dict(theta=-0.01), dict(steps=None),
+                                dict(position=-2), dict(position=0), dict(jump_rate=253, world="merton", T=1, steps=252)],
                          ids=str)
 def test_more_invalid_markets_are_rejected(kw):
     with pytest.raises(ValueError, match=next(iter(kw))):
         Market(**kw)
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, pickle.dumps])
+def test_an_optimal_policy_cannot_be_duplicated(duplicate):
+    with pytest.raises(TypeError, match="solve_optimal"):
+        duplicate(solve_optimal(Market(steps=10)))
+
+
+def test_solver_rejects_a_grid_too_coarse_for_the_drift():
+    m = Market(sigma_h=0.001, r=0.05, mu=0.05, T=1.0, steps=12)
+    with pytest.raises(ValueError, match="sigma_h=0.001.*refine"):
+        solve_optimal(m)
+    # A seller pays costs on top of the riskless price, at most one share in and one out.
+    price, riskless = solve_optimal(m, refine=800, ny=50).price, 100 - 100 * np.exp(-0.05)
+    assert riskless < price < riskless + 2 * m.cost * 100
 
 
 def test_boundary_values_are_still_accepted():

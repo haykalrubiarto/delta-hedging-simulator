@@ -77,6 +77,8 @@ class Market:
             _check(name, getattr(self, name), 0)
         for name in ("r", "mu", "position", "jump_mean"):
             _check(name, getattr(self, name))
+        if abs(self.position) != 1:
+            raise ValueError(f"position must be -1 (sold) or 1 (bought), got {self.position!r}")
         _check("rho", self.rho, -1, high=1)
         _check("is_call", self.is_call, 0, high=1, whole=True)
         for name in ("every", "steps", "paths"):
@@ -84,6 +86,9 @@ class Market:
         # The engine receives doubles, which hold every whole number only up to 2^53.
         _check("seed", self.seed, 0, high=2**53, whole=True)
         _check("threads", self.threads, 0, whole=True)
+        # The engine draws at most one jump per step.
+        if self.world == "merton" and self.jump_rate * self.T > self.steps:
+            raise ValueError(f"jump_rate={self.jump_rate!r} means more than one jump per step: use more steps")
 
     def with_(self, **kw) -> "Market":
         return replace(self, **kw)
@@ -181,6 +186,9 @@ class OptimalPolicy:
         self.lo = np.ctypeslib.as_array(_plo(self._h), shape).copy()
         self.hi = np.ctypeslib.as_array(_phi(self._h), shape).copy()
 
+    def __reduce_ex__(self, protocol):  # a copy would free the same C++ memory twice
+        raise TypeError("an OptimalPolicy cannot be copied or pickled: call solve_optimal() again")
+
     def __del__(self):
         if getattr(self, "_h", None):
             _pfree(self._h)
@@ -197,6 +205,9 @@ def solve_optimal(m: Market, refine: int | None = None, ny: int = 400) -> Optima
         refine = max(1, -(-1000 // int(m.steps)))
     _check("refine", refine, 1, whole=True)
     _check("ny", ny, 10, whole=True)
+    # Otherwise the drift in one lattice step outruns the grid and a branch gets negative probability.
+    if abs(m.r - m.sigma_h**2 / 2) * math.sqrt(3 * m.T / (int(m.steps) * int(refine))) > m.sigma_h:
+        raise ValueError(f"sigma_h={m.sigma_h!r} is too small for r={m.r!r} on this grid: use a larger refine")
     return OptimalPolicy(m, int(refine), int(ny))
 
 

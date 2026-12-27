@@ -6,6 +6,7 @@ Prices and the 3-month Treasury rate come from FRED (`make data`). On each sale 
 Every contract is rescaled to a $100 stock price.
 """
 import csv
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +30,15 @@ def load():
     px, rate = read("SP500"), read("DGS3MO")
     return (np.array([d for d, _ in px]), np.array([p for _, p in px]),
             np.array([d for d, _ in rate]), np.array([v / 100 for _, v in rate]))
+
+
+def periods():
+    """The periods the prices cover. FRED serves only the last ten years, so 2017 will drop out."""
+    first = load()[0][0]
+    for name, (start, _) in PERIODS.items():
+        if first > start:
+            warnings.warn(f"{name!r} is skipped: the prices start on {first}")
+    return {name: span for name, span in PERIODS.items() if first <= span[0]}
 
 
 def known_on(i, dates, px, rate_dates, rates):

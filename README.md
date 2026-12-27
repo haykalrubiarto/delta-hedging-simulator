@@ -25,7 +25,7 @@ make          # C++ engine
 make test
 make lab      # interactive lab at http://localhost:8765
 make research # the optimal-hedging results, about 4 minutes
-make data     # S&P 500 and Treasury data from FRED
+make data     # S&P 500 and Treasury data from FRED (keeps files already there)
 make stress   # the stress tests
 ```
 
@@ -119,9 +119,10 @@ volatility of the previous 21 days:
 
 All 19 February sales lost money. March's average hides losses early in the month and gains later, once the
 volatility estimate had caught up. The sales overlap heavily, so they are far fewer independent observations
-than the counts suggest. Real sellers charge implied volatility, which I did not have.
+than the counts suggest. Real sellers charge implied volatility, which I did not have. FRED serves only the last
+ten years of index prices, so a later download will contain fewer 2017 sales.
 
-**What the tests found.** The suite has 594 tests: 593 pass and one is skipped. The first run had 40 failures, all since
+**What the tests found.** The suite has 606 tests: 605 pass and one is skipped. The first run had 40 failures, all since
 fixed. Most were invalid inputs that returned believable numbers or crashed Python; they now raise an error naming the
 input. The rest were at zero volatility or expiry, where the hedger held no shares, theta was zero and the Monte Carlo
 price could be wrong. No result here changed. Five bugs planted in a copy of the code were all caught, one of them only

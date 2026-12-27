@@ -87,7 +87,7 @@ class Simulator {
     for (int i = 0; i < n_; ++i) {
       const bool present = !given.can_trade || given.can_trade[i] != 0.0;
       if (present && policy != kUnhedged && (!clock || i % every == 0)) {
-        band(i, policy, x, S, delta, lo, hi);
+        band(i, policy, x, delta, lo, hi);
         const double dc = disc_[i] * lam;
         for (int j = 0; j < B; ++j) {
           const double target = min_(max_(y[j], lo[j]), hi[j]);
@@ -98,7 +98,7 @@ class Simulator {
           y[j] = target;
         }
       }
-      if (tr) record(*tr, i, x[0], S[0], y[0], lo[0], hi[0], gain[0] - cost[0]);
+      if (tr) record(*tr, i, S[0], y[0], lo[0], hi[0], gain[0] - cost[0]);
       if constexpr (Explain) greeks(i, x, S, hd, hg);
 
       if (given.S)
@@ -158,15 +158,15 @@ class Simulator {
 
   // The band the rule would use at step i for up to kBlock stock prices.
   void band_at(int i, const double* S, int count, double* lo, double* hi) const {
-    alignas(64) double x[kBlock], s[kBlock], d[kBlock], l[kBlock], h[kBlock];
-    for (int j = 0; j < kBlock; ++j) s[j] = S[std::min(j, count - 1)], x[j] = std::log(s[j]);
-    band(i, int(p_.policy), x, s, d, l, h);
+    alignas(64) double x[kBlock], d[kBlock], l[kBlock], h[kBlock];
+    for (int j = 0; j < kBlock; ++j) x[j] = std::log(S[std::min(j, count - 1)]);
+    band(i, int(p_.policy), x, d, l, h);
     for (int j = 0; j < count; ++j) lo[j] = l[j], hi[j] = h[j];
   }
 
  private:
-  void band(int i, int policy, const double* __restrict x, const double* __restrict S,
-            double* __restrict delta, double* __restrict lo, double* __restrict hi) const {
+  void band(int i, int policy, const double* __restrict x, double* __restrict delta,
+            double* __restrict lo, double* __restrict hi) const {
     const double a = a_[i], b = b_[i], q = -p_.position, sh = shift_;
     if (policy == kOptimal) {
       const int t = std::min(opt_->nt - 1, int(double(i) * opt_->nt / n_ + 0.5));
@@ -224,7 +224,6 @@ class Simulator {
       delta[j] = q * (fcdf(a * x[j] + b) - sh);
       lo[j] = delta[j] - half, hi[j] = delta[j] + half;
     }
-    (void)S;
   }
 
   // Option delta and gamma at the hedger's volatility.
@@ -257,19 +256,21 @@ class Simulator {
         v[j] += p_.kappa * (p_.theta - vp) * dt + p_.xi * sv * (rho * z[j] + rc * z2[j]);
       }
     } else {
-      // Merton jumps; at most one per step, which is accurate for small dt.
+      // Merton jumps; at most one per step, which is accurate for small dt. log1p keeps the
+      // average price right for any dt.
       alignas(64) double u[B], zj[B];
       rng.uniform(u);
       rng.normal(zj);
       const double comp = p_.jump_rate * (std::exp(p_.jump_mean + 0.5 * p_.jump_std * p_.jump_std) - 1.0);
-      const double m = (p_.mu - comp - 0.5 * p_.sigma * p_.sigma) * dt, s = p_.sigma * sq;
+      const double m = (p_.mu - 0.5 * p_.sigma * p_.sigma) * dt - std::log1p(comp * dt);
+      const double s = p_.sigma * sq;
       const double prob = p_.jump_rate * dt;
       for (int j = 0; j < B; ++j)
         x[j] += m + s * z[j] + (u[j] < prob ? p_.jump_mean + p_.jump_std * zj[j] : 0.0);
     }
   }
 
-  void record(const Trace& t, int i, double x, double S, double y, double lo, double hi,
+  void record(const Trace& t, int i, double S, double y, double lo, double hi,
               double hedge_pnl) const {
     const bool call = p_.is_call > 0.5;
     const double tau = p_.T * (1.0 - double(i) / n_);
@@ -277,7 +278,6 @@ class Simulator {
     t.S[i] = S, t.y[i] = y, t.lo[i] = lo, t.hi[i] = hi;
     t.delta[i] = -p_.position * bs.delta;
     t.pnl[i] = p_.position * (disc_[i] * bs.price - premium_) + hedge_pnl;  // marked to model
-    (void)x;
   }
 
   Params p_;

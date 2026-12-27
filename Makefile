@@ -35,11 +35,13 @@ research: $(LIB)
 stress: $(LIB)
 	PYTHONPATH=python:tests $(PY) python/research/stress.py
 
-# S&P's index levels are copyrighted, so they are downloaded rather than committed.
+# S&P's index levels are copyrighted, so they are downloaded rather than committed. FRED serves only
+# the last ten years of them, so files already here are kept: a new download would have less of 2017.
 data:
 	@mkdir -p data
-	for id in SP500 DGS3MO; do curl -sSf --http1.1 -o data/$$id.csv \
-	  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=$$id&cosd=2016-12-01&coed=2020-12-31"; done
+	for id in SP500 DGS3MO; do [ -s data/$$id.csv ] || { curl -sSf --http1.1 -o data/$$id.part \
+	  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=$$id&cosd=2016-12-01&coed=2020-12-31" \
+	  && mv data/$$id.part data/$$id.csv; } || exit 1; done
 
 lab: wasm
 	$(PY) -m http.server 8765 --directory web

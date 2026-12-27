@@ -10,7 +10,7 @@ pytestmark = pytest.mark.skipif(not (rd.DATA / "SP500.csv").exists(), reason="ru
 
 @pytest.fixture(scope="module")
 def sales():
-    return {name: rd.study(*span) for name, span in rd.PERIODS.items()}
+    return {name: rd.study(*span) for name, span in rd.periods().items()}
 
 
 def test_prices_are_the_real_ones():
@@ -18,6 +18,13 @@ def test_prices_are_the_real_ones():
     dates, px = rd.load()[:2]
     known = {"2020-02-19": 3386.15, "2020-03-16": 2386.13, "2020-03-23": 2237.40}
     assert {d: px[list(dates).index(d)] for d in known} == known
+
+
+def test_a_period_the_prices_do_not_cover_is_skipped_with_a_warning(monkeypatch):
+    dates, px, rate_dates, rates = rd.load()
+    monkeypatch.setattr(rd, "load", lambda: (dates[dates > "2017-06"], px[dates > "2017-06"], rate_dates, rates))
+    with pytest.warns(UserWarning, match="2017.*skipped"):
+        assert list(rd.periods()) == list(rd.PERIODS)[1:]
 
 
 def test_volatility_and_rate_use_no_future_data():

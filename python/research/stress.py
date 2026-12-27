@@ -73,7 +73,7 @@ def slope_chart():
 def real_table():
     rows = []
     print("\n| Period | Sales | Volatility charged | Realised | Mean P&L | Std dev | Worst | Losers |\n|---|---|---|---|---|---|---|---|")
-    for name, span in rd.PERIODS.items():
+    for name, span in rd.periods().items():
         g = rd.study(*span)
         p = np.array([s.pnl for s in g])
         r = dict(name=name, sales=len(g), vol=np.mean([s.vol for s in g]), realised=np.mean([s.realised for s in g]),

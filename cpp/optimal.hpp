@@ -33,7 +33,7 @@ namespace dh {
 
 struct OptimalPolicy {
   int nt = 0, nx = 0;               // decision dates, price nodes
-  double x0 = 0, h = 0, T = 0;      // log-price grid: x_k = x0 + k*h
+  double x0 = 0, h = 0;             // log-price grid: x_k = x0 + k*h
   double reservation_price = 0;     // J(0, S0, 0)
   std::vector<double> lo, hi;       // [nt][nx]
 };
@@ -63,7 +63,7 @@ class OptimalSolver {
 
   OptimalPolicy solve(int threads) {
     OptimalPolicy out;
-    out.nt = nt_ / refine_, out.nx = nx_, out.h = h_, out.T = p_.T;
+    out.nt = nt_ / refine_, out.nx = nx_, out.h = h_;
     out.x0 = std::log(p_.S0) - half_ * h_;
     out.lo.resize(size_t(out.nt) * nx_);
     out.hi.resize(size_t(out.nt) * nx_);
