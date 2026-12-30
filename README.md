@@ -1,99 +1,103 @@
 # How close to optimal is your delta hedge?
 
+[![Tests](https://github.com/haykalrubiarto/delta-hedging-simulator/actions/workflows/tests.yml/badge.svg)](https://github.com/haykalrubiarto/delta-hedging-simulator/actions/workflows/tests.yml)
+
+A trader who sells an option can lose far more than they were paid for it. To limit that, they keep buying and
+selling the stock underneath, which is called delta hedging. Every trade costs money, so hedging too often is
+expensive and hedging too rarely is risky.
+
+Most hedging simulators compare a few rules with each other. This one also works out the **best possible hedge**, so
+each rule can be scored by how much it loses against it.
+
+**[Try the live demo](https://haykalrubiarto.github.io/delta-hedging-simulator/)**: change the option, the trading cost
+or the hedging rule, and the C++ engine runs the comparison again in your browser.
+
 [![Hedging to delta every day costs 40.5% more than the best possible hedge. On one simulated path, daily delta trades 63 times and the optimal hedge 40.](results/hedge_path.png)](https://haykalrubiarto.github.io/delta-hedging-simulator/)
 
-Most delta-hedging simulators compare rebalancing rules with each other. This one also solves for the
-**best possible hedge under transaction costs** and measures how much each rule loses against it.
+## What I found
 
-**[Try the live demo](https://haykalrubiarto.github.io/delta-hedging-simulator/)**: the C++ engine running in your browser.
+- **Hedging every day costs 40.5% more than it needs to:** $0.86 per option, against $0.61 for the best possible hedge.
+- **A well-known formula for trading less (Whalley-Wilmott, 1997) still costs 11.9% more.** Its no-trade zone is centred
+  in the wrong place and too wide.
+- **Two corrections I derived bring that down to 2.4%,** with nothing fitted to the data. On 200 random contracts the
+  corrected rule beat the original on 199, and the median gap to the best hedge fell from 15.7% to 3.5%.
+- **On real S&P 500 prices, all 19 simulated sales in February 2020 lost money.** They were priced for 15% volatility on
+  average, and the market delivered 72%.
 
-## Results
+"Cost" means trading costs plus a charge for the risk left over (the certainty equivalent, in dollars).
 
-![Extra cost of each rule over the best possible hedge: corrected band 2.4%, Whalley–Wilmott 11.9%, daily Black–Scholes 40.5%](results/regret.png)
+![Extra cost of each rule over the best possible hedge: corrected band 2.4%, Whalley-Wilmott 11.9%, daily Black-Scholes 40.5%](results/regret.png)
 
-*Selling a 3-month at-the-money call on a $100 stock at 20% volatility, checking once a day, paying
-0.20% per trade, risk aversion 1. One million paths. "Tuned" rules had their parameter chosen on a
+*One million simulated paths of a sold 3-month at-the-money call on a $100 stock (premium $4.23), with 20% volatility,
+one look at the market a day, 0.20% cost per trade and risk aversion 1. "Tuned" rules had their setting chosen on a
 separate set of paths.*
 
-- **Hedging to the Black–Scholes delta every day costs 40.5% more than the optimum.**
-- **The standard closed-form fix (Whalley–Wilmott, 1997) costs 11.9% more.** It is centred in the wrong
-  place and too wide.
-- **Two corrections with no fitted constants bring that to 2.4%.** On 200 random contracts, the
-  corrected rule beat Whalley–Wilmott in 199, and the median gap to the optimum fell from 15.7% to 3.5%.
+## What's inside
 
-<img src="results/no_trade_region.png" width="49%" alt="The optimal no-trade region is narrower than the Whalley–Wilmott band and not centred on delta"> <img src="results/random_contracts.png" width="49%" alt="Cost over the optimum on 200 random contracts: the corrected band beats Whalley–Wilmott on 199">
+| Part | What it does | Code |
+|---|---|---|
+| Optimal hedge | Solves for the best hedge by dynamic programming, in about a quarter of a second | [`cpp/optimal.hpp`](cpp/optimal.hpp) |
+| Simulator | Multithreaded C++20 Monte Carlo, with constant volatility, Heston and jump markets | [`cpp/simulator.hpp`](cpp/simulator.hpp) |
+| Python package | Runs the engine from NumPy | [`python/deltahedge`](python/deltahedge) |
+| Analysis | Produces every number and chart here, including the S&P 500 study | [`python/research`](python/research), [`results`](results) |
+| Tests | 606 tests, including a second simulator written separately in NumPy | [`tests`](tests) |
+| Live demo | The same C++ compiled to WebAssembly, with no server behind it | [`web`](web) |
 
-## The idea
+## How it works
 
-Trade too often and costs eat you; trade too rarely and you carry risk. With proportional costs the best
-policy is a **no-trade region**: do nothing while your holding is inside it, and when it drifts out,
-trade only back to the edge.
+With costs proportional to the size of each trade, the best policy is a no-trade zone. While your holding is inside it,
+do nothing. When it drifts out, trade only back to the edge.
 
-**The benchmark.** Following Hodges & Neuberger (1989) and Davis, Panas & Zariphopoulou (1993), a hedger
-with exponential utility minimises the certainty-equivalent cost of the position.
-[`cpp/optimal.hpp`](cpp/optimal.hpp) solves this by dynamic programming over time, stock price and shares
-held. Edges are located between grid points by interpolating slopes. A daily problem takes about a
-quarter of a second.
+<img src="results/no_trade_region.png" width="49%" alt="The optimal no-trade region is narrower than the Whalley-Wilmott band and not centred on delta"> <img src="results/random_contracts.png" width="49%" alt="Cost over the optimum on 200 random contracts: the corrected band beats Whalley-Wilmott on 199">
 
-**The corrected rule.** Whalley and Wilmott's band is Δ ± H, with
-H = (3/2 · e^(−rτ) · λSΓ²/γ)^(1/3). The no-trade chart above shows two problems with it, and each has a cause:
+**The benchmark.** Following Hodges and Neuberger (1989) and Davis, Panas and Zariphopoulou (1993), the hedger has
+exponential utility and minimises the certainty-equivalent cost of the position. The solver works backwards from expiry
+over stock price and shares held, and interpolates slopes to find the edges of the zone between grid points.
 
-1. *Centre.* Inside the band, risk and trading together cost ½γσ²S²H² per unit time. That is the same as
-   extra variance, so a seller should use the delta at volatility **σ√(1 + γH²/Γ)**.
-2. *Width.* Markets are checked at discrete times, so the hedge overshoots the edge before anyone acts. The
-   average overshoot is **0.5826 · ΓSσ√Δt**, the constant Broadie, Glasserman & Kou (1997) use for barrier
+**The corrections.** Whalley and Wilmott hold the hedge within $\Delta \pm H$, where
+
+```math
+H = \left(\frac{3}{2} \cdot \frac{e^{-r\tau} \lambda S \Gamma^2}{\gamma}\right)^{1/3}
+```
+
+The left chart shows two problems with that band, and each has a cause:
+
+1. *It is off centre.* Inside the band, risk and trading together cost $\frac{1}{2}\gamma\sigma^2S^2H^2$ per unit time.
+   That acts like extra variance, so a seller should use the delta at volatility $\sigma\sqrt{1+\gamma H^2/\Gamma}$.
+2. *It is too wide.* The market is checked only at set times, so the hedge overshoots the edge before anyone acts, by
+   $0.5826 \Gamma S\sigma\sqrt{\Delta t}$ on average. Broadie, Glasserman and Kou (1997) use the same constant for barrier
    options. The band is narrowed by that much, but never by more than half.
 
-This is in the spirit of Leland's (1985) adjusted volatility and Zakamouline's (2006) fitted band. I'm not
-claiming a new theorem; the contribution is a simple version, tested against the exact solution.
+Leland (1985) adjusted volatility for costs, and Zakamouline (2006) fitted a similar band numerically. My version is a
+simple one with no fitted constants, tested against the exact solution. It is not a new theorem.
 
-## Try it
+## Real prices: 2017 and the 2020 crash
 
-```bash
-make setup    # virtual environment and packages (needs uv)
-make          # C++ engine
-make test
-make lab      # interactive lab at http://localhost:8765
-make research # the optimal-hedging results, about 4 minutes
-make data     # S&P 500 and Treasury data from FRED (keeps files already there)
-make stress   # the stress tests
-```
+This study replays real S&P 500 closing prices. It sells a 21-day at-the-money call at every close, scaled to a $100
+index, then prices and hedges it using the volatility of the previous 21 days.
 
-The lab is the same C++ engine compiled to WebAssembly. It solves for the optimal hedge and simulates
-160,000 hedged options in about half a second. After `make wasm`, `web/index.html` also opens
-straight from disk.
+| Sold in | Sales | Volatility charged | Volatility that followed | Mean P&L | Worst |
+|---|---:|---:|---:|---:|---:|
+| 2017 | 213 | 7% | 7% | −0.09 | −1.03 |
+| February 2020 | 19 | 15% | 72% | −1.52 | −5.22 |
+| March 2020 | 22 | 69% | 69% | +0.53 | −6.20 |
 
-```python
-from deltahedge import Market, simulate, solve_optimal
+March's positive average hides losses early in the month and gains later, once the volatility estimate had caught up.
+The sales overlap heavily, so they hold far less independent evidence than the counts suggest. Real sellers charge
+implied volatility, which I did not have.
 
-m = Market(K=105, T=0.5, sigma=0.25, sigma_h=0.25, cost=0.001, steps=126)
-best = simulate(m.with_(policy="optimal"), solve_optimal(m))
-daily = simulate(m.with_(policy="fixed"))
-print(best.ce, daily.ce)   # risk-adjusted cost of hedging, in dollars
-```
+## What breaks a hedge
 
-## Is it right?
+I changed one thing at a time and ran 200,000 paths each, hedging daily with no trading costs. Every average landed
+within two standard errors of a theoretical value computed without the engine, so these losses come from delta hedging
+itself. Missing four daily hedges during a slow 20% fall lost $6.61 on average, about the same as a 20% crash in a single day.
 
-| Check | Result |
-|---|---|
-| Solver against simulator | The solver predicts a hedging cost of $0.612; simulating its policy gives $0.612 |
-| Costs → 0 | The optimal price converges to Black–Scholes |
-| Discrete hedging error, no costs | Within 1.2% of √(π/4)·vega·σ/√N at 252 or more rebalances |
-| Independent implementation | Matches a separate NumPy simulator within sampling error |
-| Monte Carlo pricing | Agrees with Black–Scholes; a control variate cuts variance 18×, and using the delta hedge as the control cuts it 217× |
-| P&L explain | Gamma, slippage and costs account for 97% of P&L variance when volatility is misjudged |
-| Reproducibility | Bit-identical results for any number of threads |
-
-One of these tests caught a real mistake: the solver first used one price step per monitoring date, which was
-too coarse for daily hedging and put the benchmark off by 3%.
-
-## Stress tests
-
-A sold 3-month at-the-money call ($4.23 premium on a $100 stock), hedged daily at 20% volatility with no
-trading costs. One thing changes at a time; 200,000 paths each. "Theory" is computed without the engine.
+<details>
+<summary>All nine scenarios</summary>
+<br>
 
 | Scenario | Mean P&L | Theory | Std dev | Worst loss | 95% ES | 99% ES |
-|---|---|---|---|---|---|---|
+|---|---:|---:|---:|---:|---:|---:|
 | Baseline | 0.00 | 0.00 | 0.43 | 3.32 | 1.00 | 1.47 |
 | Volatility is 40%, not 20% | −3.97 | −3.97 | 2.19 | 16.76 | 9.25 | 11.12 |
 | One-day 20% crash | −6.60 | −6.61 | 3.02 | 12.66 | 10.38 | 10.67 |
@@ -104,69 +108,77 @@ trading costs. One thing changes at a time; 200,000 paths each. "Theory" is comp
 | 20% fall over 5 days, hedged daily | −1.05 | −1.05 | 0.59 | 4.13 | 2.16 | 2.47 |
 | Same fall, missing the 4 rebalances | −6.61 | −6.61 | 3.02 | 12.23 | 10.38 | 10.66 |
 
-Expected shortfall (ES) is the average loss in the worst 5% or 1% of paths. Every mean is within 4 standard
-errors of theory, so these losses are risks of delta hedging rather than bugs. Missing the rebalances during
-a slow fall costs as much as an overnight crash.
+Expected shortfall (ES) is the average loss in the worst 5% or 1% of paths.
+
+</details>
+
+## Is it right?
+
+| Check | Result |
+|---|---|
+| Solver against simulator | The solver predicts a hedging cost of $0.612, and simulating its policy gives $0.612 |
+| No trading costs | The optimal price converges to Black-Scholes |
+| Hedging error, no costs | Within 1.2% of the theoretical √(π/4)·vega·σ/√N at 252 or more rebalances |
+| Separate NumPy simulator | Matches within sampling error |
+| Monte Carlo pricing | Agrees with Black-Scholes, and using the delta hedge as a control variate cuts variance 217 times |
+| P&L explain | Gamma, slippage and costs account for 97% of P&L variance when volatility is misjudged |
+| Reproducibility | Bit-identical results for any number of threads |
 
 ![Hedging error against number of rebalances: the simulation matches exact theory, and four times as many rebalances halve the error](results/hedging_error.png)
 
-**S&P 500.** A 21-day at-the-money call sold at every close, scaled to a $100 index, priced and hedged at the
-volatility of the previous 21 days:
-
-| Sold in | Sales | Volatility charged | Realised | Mean P&L | Worst |
-|---|---|---|---|---|---|
-| 2017 | 213 | 7% | 7% | −0.09 | −1.03 |
-| February 2020 | 19 | 15% | 72% | −1.52 | −5.22 |
-| March 2020 | 22 | 69% | 69% | +0.53 | −6.20 |
-
-All 19 February sales lost money. March's average hides losses early in the month and gains later, once the
-volatility estimate had caught up. The sales overlap heavily, so they are far fewer independent observations
-than the counts suggest. Real sellers charge implied volatility, which I did not have. FRED serves only the last
-ten years of index prices, so a later download will contain fewer 2017 sales.
-
-**What the tests found.** The suite has 606 tests: 605 pass and one is skipped. The first run had 40 failures, all since
-fixed. Most were invalid inputs that returned believable numbers or crashed Python; they now raise an error naming the
-input. The rest were at zero volatility or expiry, where the hedger held no shares, theta was zero and the Monte Carlo
-price could be wrong. No result here changed. Five bugs planted in a copy of the code were all caught, one of them only
-after I added a test for it.
+The first check caught a real mistake. The solver originally took one price step per day, which was too coarse and put
+the benchmark off by 3%. Other tests found invalid inputs that returned believable numbers or crashed Python. Those now
+raise an error that names the input.
 
 ## Speed
 
-One million paths of 252 steps take about **0.5 s** on an Apple M3: about 15× faster than the vectorised NumPy version, or 4×
-on a single thread. The hot loop has no library calls or branches, so the compiler vectorises it. Working in
-log-price removes the logarithm, and each path has its own random stream.
+One million paths of 252 steps take about 0.5 seconds on an Apple M3. That is about 15 times faster than the vectorised
+NumPy version, or 4 times on a single thread. The inner loop has no library calls or branches, so the compiler can
+vectorise it, and each path has its own random stream.
 
 ## Limits
 
-- The benchmark assumes constant volatility and proportional costs. If the market has jumps or random
-  volatility, nothing here is provably optimal. In those simulations the bands still had smaller tail losses
-  than hedging on a clock. When volatility turned out *lower* than assumed, daily delta hedging had the
-  smallest tail loss.
-- In the hardest tenth of random contracts, the corrected rule was still more than 27% above the optimum.
-- On average cost against standard deviation alone, the corrected and Whalley–Wilmott bands trace the
-  [same frontier](results/frontier.png). The correction helps by choosing a better point on it without tuning.
-- The S&P 500 test covers one crash and one calm year, trades at closing prices and ignores dividends. All other
-  results are simulated. Not trading advice.
+- The benchmark assumes constant volatility and proportional costs. With jumps or random volatility, nothing here is
+  provably optimal. The bands still had smaller tail losses than hedging on a clock in those simulations, but when
+  volatility came in lower than assumed, daily hedging had the smallest.
+- In the hardest tenth of the random contracts, the corrected rule was still more than 27% above the optimum.
+- On average trading cost against standard deviation alone, the corrected and original bands sit on the
+  [same frontier](results/frontier.png). The correction picks a better point on it without tuning.
+- The S&P 500 study covers one calm year and one crash, trades at closing prices and ignores dividends. Everything else
+  is simulated. None of this is trading advice.
 
-## Layout
+## Run it yourself
 
-| Path | What it holds |
-|---|---|
-| [`cpp/simulator.hpp`](cpp/simulator.hpp) | One kernel for every rule; GBM, Heston and Merton markets |
-| [`cpp/optimal.hpp`](cpp/optimal.hpp) | The optimal-hedge solver |
-| [`cpp/fastmath.hpp`](cpp/fastmath.hpp), [`cpp/rng.hpp`](cpp/rng.hpp) | Vectorised maths and per-path random numbers |
-| [`python/deltahedge`](python/deltahedge) | NumPy interface |
-| [`python/research/run_all.py`](python/research/run_all.py) | Experiments, writing to [`results/`](results) |
-| [`python/research/stress.py`](python/research/stress.py) | Stress scenarios and the S&P 500 test |
-| [`tests/`](tests) | Tests, including the independent NumPy simulator |
-| [`web/`](web) | The interactive lab |
+You need [uv](https://docs.astral.sh/uv/) and a C++20 compiler. Node.js is optional, for the test of the demo's engine.
+
+```bash
+make setup    # virtual environment and packages
+make          # C++ engine
+make test     # about a minute
+make lab      # the demo, at http://localhost:8765
+make research # the main results and charts, about 4 minutes
+make data     # S&P 500 and Treasury data from FRED
+make stress   # the stress tests and the S&P 500 study
+```
+
+```python
+from deltahedge import Market, simulate, solve_optimal
+
+m = Market(K=105, T=0.5, sigma=0.25, sigma_h=0.25, cost=0.001, steps=126)
+best = simulate(m.with_(policy="optimal"), solve_optimal(m))
+daily = simulate(m.with_(policy="fixed"))
+print(best.ce, daily.ce)   # 0.505 and 0.655: cost in dollars, including risk
+```
+
+To use the package from your own script, set `PYTHONPATH=python`. The S&P 500 tests are skipped until you run `make data`.
+FRED serves only the last ten years of index prices, so a later download will contain fewer 2017 sales.
 
 ## References
 
-- Black & Scholes (1973), *The Pricing of Options and Corporate Liabilities*
+- Black and Scholes (1973), *The Pricing of Options and Corporate Liabilities*
 - Leland (1985), *Option Pricing and Replication with Transactions Costs*
-- Hodges & Neuberger (1989), *Optimal Replication of Contingent Claims under Transactions Costs*
-- Davis, Panas & Zariphopoulou (1993), *European Option Pricing with Transaction Costs*
-- Whalley & Wilmott (1997), *An Asymptotic Analysis of an Optimal Hedging Model for Option Pricing with Transaction Costs*
-- Broadie, Glasserman & Kou (1997), *A Continuity Correction for Discrete Barrier Options*
+- Hodges and Neuberger (1989), *Optimal Replication of Contingent Claims under Transactions Costs*
+- Davis, Panas and Zariphopoulou (1993), *European Option Pricing with Transaction Costs*
+- Whalley and Wilmott (1997), *An Asymptotic Analysis of an Optimal Hedging Model for Option Pricing with Transaction Costs*
+- Broadie, Glasserman and Kou (1997), *A Continuity Correction for Discrete Barrier Options*
 - Zakamouline (2006), *Efficient Analytic Approximation of the Optimal Hedging Strategy for a European Call Option with Transaction Costs*
