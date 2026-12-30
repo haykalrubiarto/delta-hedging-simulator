@@ -2,16 +2,16 @@
 const $ = id => document.getElementById(id);
 const PATHS = 20000;
 
-// `say` is how a rule reads inside the sentence; policy numbers follow `enum Policy` in cpp/params.hpp.
+// `phrase` is how a rule reads inside the sentence; policy numbers follow `enum Policy` in cpp/params.hpp.
 const RULES = [
-  { id: "optimal", name: "Optimal", say: "the best possible hedge", policy: 5 },
-  { id: "corrected", name: "Corrected band", say: "the corrected band", policy: 7 },
-  { id: "ww", name: "Whalley–Wilmott band", say: "the Whalley–Wilmott band", policy: 4 },
-  { id: "band", name: "Fixed ±0.05 band", say: "a fixed ±0.05 band", policy: 3, width: 0.05 },
-  { id: "leland", name: "Leland, every look", say: "Leland’s delta at every look", policy: 2 },
-  { id: "delta", name: "Delta, every look", say: "delta at every look", policy: 1 },
-  { id: "weekly", name: "Delta, once a week", say: "delta once a week", policy: 1, weekly: true },
-  { id: "none", name: "No hedge", say: "no hedge", policy: 0 },
+  { id: "optimal", name: "Optimal", phrase: "the best possible hedge", policy: 5 },
+  { id: "corrected", name: "Corrected band", phrase: "the corrected band", policy: 7 },
+  { id: "ww", name: "Whalley–Wilmott band", phrase: "the Whalley–Wilmott band", policy: 4 },
+  { id: "band", name: "Fixed ±0.05 band", phrase: "a fixed ±0.05 band", policy: 3, width: 0.05 },
+  { id: "leland", name: "Leland, every look", phrase: "Leland’s delta at every look", policy: 2 },
+  { id: "delta", name: "Delta, every look", phrase: "delta at every look", policy: 1 },
+  { id: "weekly", name: "Delta, once a week", phrase: "delta once a week", policy: 1, weekly: true },
+  { id: "none", name: "No hedge", phrase: "no hedge", policy: 0 },
 ];
 const rule = id => RULES.find(r => r.id === id);
 
@@ -40,6 +40,10 @@ function market() {
   if (state.world === "jumps") Object.assign(m, { world: 2, jump_rate: 2, jump_mean: -0.15 * s, jump_std: 0.35 * s, sigma: s * Math.sqrt(1 - 2 * (0.15 ** 2 + 0.35 ** 2)) });
   return m;
 }
+// The control problem assumes the market behaves as believed. When it does not, exponential
+// utility is dominated by a few paths, so rules are scored on tail loss instead.
+const matched = () => state.world === "same";
+const score = s => matched() ? s.ce : s.cvar95;
 const args = r => ({ policy: r.policy, width: r.width ?? 1, every: r.weekly ? 5 * state.looks : 1 });
 
 // ---- drawing ------------------------------------------------------------------
@@ -52,29 +56,39 @@ function ticks(lo, hi, n) {
   return out;
 }
 const scale = (a, b, p, q) => v => p + (v - a) / (b - a) * (q - p);
+// Shares, with only the decimals the tick needs.
+const sharesTick = t => num(t, (String(+t.toFixed(2)).split(".")[1] ?? "").length);
 const hGrid = (ts, y, W, L, R, fmt) => ts.map(t => `<path d="M${L},${y(t)}H${W - R}" stroke="var(--rule)"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`).join("");
 const xTicks = (ts, x, yy, fmt) => ts.map(t => `<text x="${x(t)}" y="${yy}" text-anchor="middle">${fmt(t)}</text>`).join("");
 
-// Puts an SVG in `el` and wires a hover read-out; `hover(px)` returns {x, html}.
-function plot(el, H, svg, hover) {
-  el.innerHTML = `<svg height="${H}" viewBox="0 0 ${el.clientWidth} ${H}">${svg}<path class="cross" stroke="var(--mute)" visibility="hidden"/></svg><div class="tip"></div>`;
+// Puts an SVG in `el` and wires a read-out for the pointer and the arrow keys; `read(px)` returns {x, html}.
+function plot(el, H, label, svg, read) {
+  el.innerHTML = `<svg height="${H}" viewBox="0 0 ${el.clientWidth} ${H}" tabindex="0" role="img" aria-label="${label} Left and right arrow keys read the values.">${svg}<path class="cross" stroke="var(--mute)" visibility="hidden"/></svg><div class="tip" aria-live="polite"></div>`;
   const s = el.firstChild, tip = el.lastChild, cross = s.querySelector(".cross");
-  s.onpointermove = ev => {
-    const h = hover(ev.clientX - s.getBoundingClientRect().left);
-    if (!h) return s.onpointerleave();
+  let at = el.clientWidth / 2;
+  const hide = () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
+  const show = px => {
+    const h = read(px);
+    if (!h) return hide();
+    at = px;
     cross.setAttribute("d", `M${h.x},8V${H - 26}`), cross.setAttribute("visibility", "visible");
     tip.innerHTML = h.html, tip.style.display = "block";
     const w = tip.offsetWidth;
     tip.style.left = (h.x + w + 14 > el.clientWidth ? Math.max(0, h.x - w - 10) : h.x + 10) + "px";
   };
-  s.onpointerleave = () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
+  s.onpointermove = ev => show(ev.clientX - s.getBoundingClientRect().left);
+  s.onpointerleave = s.onblur = hide;
+  s.onkeydown = ev => {
+    const move = { ArrowLeft: -12, ArrowRight: 12 }[ev.key];
+    if (move) ev.preventDefault(), show(at + move);
+  };
 }
 
 let study = null, traces = null, mapData = null;
 const names = () => [rule(state.ruleA).name, rule(state.ruleB).name];
 
-// Running totals of cost and trades, rebuilt from the replayed positions.
-function totals(t, m) {
+// Adds running totals of cost and trades to a replayed path, rebuilt from its positions.
+function withTotals(t, m) {
   let cost = 0, n = 0, prev = 0;
   const costs = [], trades = [];
   for (let i = 0; i <= m.steps; ++i) {
@@ -84,7 +98,7 @@ function totals(t, m) {
     prev = t.y[i];
     costs.push(cost), trades.push(n);
   }
-  return { costs, trades };
+  return { ...t, costs, trades };
 }
 
 const LEFT = 40, RIGHT = 12;
@@ -92,14 +106,14 @@ const LEFT = 40, RIGHT = 12;
 let movePath = () => {};
 function drawPath() {
   if (!traces) return;
-  const { m, a, b, ta, tb } = traces, el = $("path"), W = el.clientWidth, H = el.clientHeight, L = LEFT, R = RIGHT;
+  const { m, a, b } = traces, el = $("path"), W = el.clientWidth, H = el.clientHeight, L = LEFT, R = RIGHT;
   const n = m.steps, days = n / state.looks, split = Math.round(H * 0.66), now = () => Math.min(step ?? n, n);
   const x = scale(0, n, L, W - R), xs = Array.from({ length: n + 1 }, (_, i) => x(i));
   // Above: shares held.
   const all = [...a.y, ...b.y, ...a.lo, ...a.hi], y2 = scale(Math.min(...all) - 0.03, Math.max(...all) + 0.03, split, 28);
-  let g = `<clipPath id="seen"><rect x="0" y="0" height="${H}"/></clipPath><text class="name" x="0" y="14">Shares held per option</text>` + hGrid(ticks(Math.min(...all), Math.max(...all), 4), y2, W, L, R, t => num(t, Number.isInteger(+t.toFixed(2)) ? 0 : 1 + !Number.isInteger(+(10 * t).toFixed(1))))
+  let g = `<clipPath id="seen"><rect x="0" y="0" height="${H}"/></clipPath><text class="name" x="0" y="14">Shares held per option</text>` + hGrid(ticks(Math.min(...all), Math.max(...all), 4), y2, W, L, R, sharesTick)
     + `<path clip-path="url(#seen)" d="${area(xs.slice(0, n), Array.from(a.lo.subarray(0, n), y2), Array.from(a.hi.subarray(0, n), y2))}" fill="var(--a)" opacity=".2"/>`
-    + `<path class="held-b" fill="none" stroke="var(--b)" stroke-width="2.2"/><path class="held-a" fill="none" stroke="var(--a)" stroke-width="3.4"/>`;
+    + `<path class="held-b" fill="none" stroke="var(--b)" stroke-width="1.8"/><path class="held-a" fill="none" stroke="var(--a)" stroke-width="4"/>`;
   // Below: the stock, on the same days.
   const lo = Math.min(m.K, ...a.S), hi = Math.max(m.K, ...a.S), pad = 0.06 * (hi - lo), y1 = scale(lo - pad, hi + pad, H - 32, split + 56);
   g += `<text class="name" x="0" y="${split + 40}">Stock price</text>` + hGrid(ticks(lo - pad, hi + pad, 2), y1, W, L, R, t => "$" + t)
@@ -107,7 +121,7 @@ function drawPath() {
     + `<path clip-path="url(#seen)" d="${line(xs, Array.from(a.S.subarray(0, n + 1), y1))}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`
     + `<circle class="now" r="4.5" fill="var(--ink)"/>`
     + xTicks(ticks(0, days, W < 500 ? 4 : 7).filter(t => Number.isInteger(t) && x(t * state.looks) < W - 20), t => x(t * state.looks), H - 8, t => t ? "day " + t : "start");
-  plot(el, H, g, px => {
+  plot(el, H, "Shares held by each hedge, and the stock price, day by day.", g, px => {
     const i = Math.max(0, Math.min(Math.floor(now()), Math.round((px - L) / (W - R - L) * n)));
     return { x: x(i), html: `Day ${(i / state.looks).toFixed(state.looks > 1 ? 1 : 0)}, stock ${money(a.S[i])}<br>${names()[0]}: ${num(a.y[i], 3)} shares<br>${names()[1]}: ${num(b.y[i], 3)} shares` };
   });
@@ -116,7 +130,7 @@ function drawPath() {
     const ys = Array.from(t.y.subarray(0, n + 1), y2);
     return { node: el.querySelector(c), ys, steps: ys.map((y, i) => i ? `H${xs[i].toFixed(1)}V${y.toFixed(1)}` : `M${xs[0].toFixed(1)},${y.toFixed(1)}`) };
   });
-  const note = (t, tt, k) => `${tt.trades[k]} trades, ${money(tt.costs[k])} in costs<br>P&amp;L ${money(t.pnl[k])}`;
+  const note = (t, k) => `${t.trades[k]} trades, ${money(t.costs[k])} in costs<br>P&amp;L ${money(t.pnl[k])}`;
   let shown = -1;
   day.max = n;
   movePath = () => {
@@ -133,7 +147,7 @@ function drawPath() {
     if (k === shown) return;
     shown = k;
     $("dayout").textContent = `${Math.round(k / state.looks)} of ${days}`;
-    $("noteA").innerHTML = note(a, ta, k), $("noteB").innerHTML = note(b, tb, k);
+    $("noteA").innerHTML = note(a, k), $("noteB").innerHTML = note(b, k);
   };
   movePath();
 }
@@ -151,11 +165,11 @@ function drawDist() {
   });
   const x = scale(lo, hi, L, W - R), y = scale(0, Math.max(...bins[0], ...bins[1]) * 1.06, H - 30, 10);
   const shape = h => { let d = `M${x(lo)},${y(0)}`; h.forEach((v, i) => d += `V${y(v).toFixed(1)}H${x(lo + (i + 1) * w).toFixed(1)}`); return d + `V${y(0)}`; };
-  const colour = ["var(--a)", "var(--b)"];
-  const g = [1, 0].map(i => `<path d="${shape(bins[i])}Z" fill="${colour[i]}" opacity=".14"/><path d="${shape(bins[i])}" fill="none" stroke="${colour[i]}" stroke-width="2.4"/>`).join("")
+  // Only one is filled, so they differ without colour. The dots in the table match.
+  const g = `<path d="${shape(bins[0])}Z" fill="var(--a)" fill-opacity=".25" stroke="var(--a)" stroke-width="1.5"/><path d="${shape(bins[1])}" fill="none" stroke="var(--b)" stroke-width="2.4"/>`
     + (lo < 0 && hi > 0 ? `<path d="M${x(0)},10V${H - 30}" stroke="var(--ink)" stroke-dasharray="2 4"/><text x="${x(0) + 7}" y="20">break even</text>` : "")
     + `<path d="M${L},${H - 30}H${W - R}" stroke="var(--ink)"/>` + xTicks(ticks(lo, hi, W < 500 ? 4 : 8).filter(t => x(t) > 26 && x(t) < W - 26), x, H - 10, t => money(t, hi - lo < 6 ? 2 : 0));
-  plot(el, H, g, px => {
+  plot(el, H, "How often each profit or loss came up, for both hedges.", g, px => {
     const i = Math.floor((px - L) / (W - L - R) * N);
     if (i < 0 || i >= N) return null;
     return { x: x(lo + (i + 0.5) * w), html: `P&amp;L ${money(lo + i * w)} to ${money(lo + (i + 1) * w)}<br>${names()[0]}: ${bins[0][i].toFixed(1)}% of markets<br>${names()[1]}: ${bins[1][i].toFixed(1)}% of markets` };
@@ -163,38 +177,38 @@ function drawDist() {
   const row = (label, f) => cssRow([label, f(B), f(A)]);
   $("stats").innerHTML = row("Mean P&amp;L", r => money(r.mean)) + row("Std deviation", r => money(r.std))
     + row("Mean loss, worst 5%", r => money(r.cvar95)) + row("Costs paid", r => money(r.cost)) + row("Trades", r => r.trades.toFixed(0));
-  const d = B.cvar95 - A.cvar95, say = k => `<span class="rule-${k}">${rule(state[k === "a" ? "ruleA" : "ruleB"]).say}</span>`;
+  const d = B.cvar95 - A.cvar95, named = (k, id) => `<span class="rule-${k}">${rule(id).phrase}</span>`;
   $("distTitle").innerHTML = state.ruleA === state.ruleB ? "Pick two different hedges above to compare their outcomes."
-    : `In the worst 5% of markets, ${say("b")} loses ${Math.abs(d) < 0.005 ? "about as much as" : `<mark>${money(Math.abs(d))} ${d > 0 ? "more" : "less"}</mark> than`} ${say("a")}.`;
+    : `In the worst 5% of markets, ${named("b", state.ruleB)} loses ${Math.abs(d) < 0.005 ? "about as much as" : `<mark>${money(Math.abs(d))} ${d > 0 ? "more" : "less"}</mark> than`} ${named("a", state.ruleA)}.`;
 }
 
 // The result, inside the sentence.
 function drawAnswer() {
   if (!study) return;
-  const matched = state.world === "same", key = matched ? "ce" : "cvar95";
-  const d = study.by[state.ruleB][key] - study.by[state.ruleA][key], same = Math.abs(d) < 0.005;
-  $("verb").textContent = matched ? "costs me" : "loses me";
+  const d = score(study.by[state.ruleB]) - score(study.by[state.ruleA]), same = Math.abs(d) < 0.005;
+  $("verb").textContent = matched() ? "costs me" : "loses me";
   $("answer").textContent = same ? "about the same" : `${money(Math.abs(d))} ${d > 0 ? "more" : "less"}`;
   $("than").textContent = same ? "as" : "than";
-  $("tail").textContent = matched ? "." : " in the worst 5% of markets.";
-  $("risk").textContent = matched ? "The cost is adjusted for my risk aversion, which is" : "My risk aversion is";
+  $("tail").textContent = matched() ? "." : " in the worst 5% of markets.";
+  $("risk").textContent = matched() ? "The cost is adjusted for my risk aversion, which is" : "My risk aversion is";
 }
 
 function drawLeague() {
   if (!study) return;
-  // The control problem assumes the market behaves as believed. When it does not,
-  // exponential utility is dominated by a few paths, so score on tail loss instead.
-  const matched = state.world === "same", key = matched ? "ce" : "cvar95";
-  $("metric").textContent = matched ? "Risk-adjusted cost" : "Mean loss, worst 5%";
-  $("leagueNote").textContent = matched
+  $("metric").textContent = matched() ? "Risk-adjusted cost" : "Mean loss, worst 5%";
+  $("leagueNote").textContent = matched()
     ? "Risk-adjusted cost is what you would pay, on top of the Black–Scholes price, to be rid of the hedging problem. No rule can beat the optimum beyond simulation noise."
     : "The market no longer behaves the way every rule assumes, so nothing here is guaranteed to be best. Rules are ranked by their average loss in the worst 5% of markets.";
-  const rows = RULES.map(r => ({ r, s: study.by[r.id] })).sort((p, q) => p.s[key] - q.s[key]);
-  const best = rows[0].s[key], cap = 2.6 * Math.abs(rows[Math.min(3, rows.length - 1)].s[key]);
+  const rows = RULES.map(r => ({ r, s: study.by[r.id] })).sort((p, q) => score(p.s) - score(q.s));
+  const best = score(rows[0].s), cap = 2.6 * Math.abs(score(rows[3].s));
+  const next = rows.find(({ r }) => r.id !== "optimal"), extra = score(next.s) - score(study.by.optimal);
+  $("leagueTitle").innerHTML = matched()
+    ? `After the best possible hedge, ${next.r.phrase} comes closest, costing ${extra < 0.005 ? "about the same" : `<mark>${money(extra)} more</mark>`}.`
+    : `In the worst 5% of markets, ${rows[0].r.phrase} ${rows[0].r.id === "optimal" ? "still does" : "does"} best, with ${best < 0 ? "a mean profit" : "a mean loss"} of <mark>${money(Math.abs(best))}</mark>.`;
   $("league").innerHTML = rows.map(({ r, s }) => {
     const c = r.id === state.ruleA ? "var(--a)" : r.id === state.ruleB ? "var(--b)" : "var(--bar)";
-    const w = Math.max(0, Math.min(100, 100 * s[key] / cap));
-    return `<tr style="--c:${c}"${c === "var(--bar)" ? "" : ' class="picked"'}>` + [r.name, `<i style="width:${w}%"${s[key] > cap ? ' class="cut"' : ""}></i>`, money(s[key]), money(s[key] - best), money(s.cost), s.trades.toFixed(0)].map(v => `<td>${v}</td>`).join("") + "</tr>";
+    const w = Math.max(0, Math.min(100, 100 * score(s) / cap));
+    return `<tr style="--c:${c}"${c === "var(--bar)" ? "" : ' class="picked"'}>` + [r.name, `<i style="width:${w}%"${score(s) > cap ? ' class="cut"' : ""}></i>`, money(score(s)), money(score(s) - best), money(s.cost), s.trades.toFixed(0)].map(v => `<td>${v}</td>`).join("") + "</tr>";
   }).join("");
   $("timing").innerHTML = `Solved the optimal hedge in ${study.solver.ms.toFixed(0)} ms and simulated ${(RULES.length * PATHS).toLocaleString("en")} hedged options in ${study.simMs.toFixed(0)} ms on this device. <span class="bars">A broken bar is too long to draw.</span>`;
 }
@@ -207,25 +221,31 @@ function drawMap() {
   const ln = (v, c, w) => `<path d="${line(xs, Array.from(v, y))}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
   // Holdings climb to the right for sold options and fall for bought ones; label the empty corners.
   const climbs = opt.hi[S.length - 1] > opt.hi[0], [near, far] = [L + 14, W - R - 14];
-  const say = (x, y, end, rows) => rows.map((t, i) => `<text class="say" x="${x}" y="${y + 18 * i}" text-anchor="${end ? "end" : "start"}">${t}</text>`).join("");
-  const advice = say(climbs ? near : far, 62, !climbs, ["Too many shares?", W < 500 ? "Sell." : "Sell down to the band."]) + say(climbs ? far : near, H - 92, climbs, ["Too few?", W < 500 ? "Buy." : "Buy up to the band."]);
-  // Name each band on the open right-hand side, level with a dot on it. A phone has no room, so it relies on the key.
-  const outer = b => climbs ? b.lo : b.hi;
+  const corner = (x, y, end, rows) => rows.map((t, i) => `<text class="say" x="${x}" y="${y + 18 * i}" text-anchor="${end ? "end" : "start"}">${t}</text>`).join("");
+  const advice = corner(climbs ? near : far, 62, !climbs, ["Too many shares?", W < 500 ? "Sell." : "Sell down to the band."]) + corner(climbs ? far : near, H - 92, climbs, ["Too few?", W < 500 ? "Buy." : "Buy up to the band."]);
+  // Name each band on the open right-hand side, level with a dot on it. Very wide bands leave no room for that;
+  // the line weights still match the key.
+  const outer = b => climbs ? b.lo : b.hi, small = W < 500, size = small ? 14 : 16;
   const tag = (v, c, name, at) => {
-    const level = lo + at * (hi - lo), cross = v => xs[Array.from(v).findIndex(q => climbs ? q >= level : q <= level)];
-    const px = cross(v), py = y(level), end = Math.max(cross(outer(ww)), cross(outer(cor)), cross(outer(opt))) + 30;
-    const under = xs.some((q, i) => q > end && q < end + 220 && y(opt.hi[i]) < py + 14 && y(opt.lo[i]) > py - 14);
-    if (W < 500 || !(end + 220 < W) || under) return "";
-    return `<path d="M${px},${py}H${end}" stroke="${c}" stroke-width="1.5"/><circle cx="${px}" cy="${py}" r="5" fill="${c}" stroke="var(--deep)" stroke-width="2"/><text class="say" x="${end + 8}" y="${py + 5}" style="fill:${c}">${name}</text>`;
+    const level = lo + at * (hi - lo), cross = v => xs[Array.from(v).findIndex(q => climbs ? q >= level : q <= level) || -1];  // undefined if it starts past the level
+    const px = cross(v), py = y(level), end = Math.max(...[ww, cor, opt].map(b => cross(outer(b)))) + (small ? 10 : 30), right = end + 8 + 0.53 * size * name.length;
+    const under = xs.some((q, i) => q > end && q < right && y(opt.hi[i]) < py + 14 && y(opt.lo[i]) > py - 14);
+    if (!(right < W) || under) return "";
+    return `<path d="M${px},${py}H${end}" stroke="${c}" stroke-width="1.5"/><circle cx="${px}" cy="${py}" r="5" fill="${c}" stroke="var(--deep)" stroke-width="2"/><text class="say" x="${end + 8}" y="${py + 5}" style="fill:${c};font-size:${size}px">${name}</text>`;
   };
-  const tags = tag(outer(ww), "var(--ww)", "Whalley–Wilmott formula", 0.62)
-    + tag(outer(cor), "var(--corrected)", "Corrected formula", 0.45) + tag(opt.lo.map((v, i) => (v + opt.hi[i]) / 2), "var(--optimal-text)", "Optimal: do nothing in here", 0.28);
-  const g = `<text class="name" x="0" y="14">Shares held per option</text>` + hGrid(ticks(lo, hi, 5), y, W, L, R, t => num(t, Number.isInteger(+t.toFixed(2)) ? 0 : 1 + !Number.isInteger(+(10 * t).toFixed(1))))
+  // Slide the three names down together until they all fit.
+  const middle = opt.lo.map((v, i) => (v + opt.hi[i]) / 2);
+  const tagsAt = top => [
+    tag(outer(ww), "var(--ww)", small ? "Whalley–Wilmott" : "Whalley–Wilmott formula", top),
+    tag(outer(cor), "var(--corrected)", small ? "Corrected" : "Corrected formula", top - (small ? 0.1 : 0.17)),
+    tag(middle, "var(--optimal-text)", small ? "Optimal" : "Optimal: do nothing in here", top - (small ? 0.2 : 0.34))].filter(Boolean);
+  const tags = [0.62, 0.56, 0.5, 0.44, 0.4].map(tagsAt).reduce((p, q) => q.length > p.length ? q : p).join("");
+  const g = `<text class="name" x="0" y="14">Shares held per option</text>` + hGrid(ticks(lo, hi, 5), y, W, L, R, sharesTick)
     + `<path d="${area(xs, Array.from(opt.lo, y), Array.from(opt.hi, y))}" fill="var(--optimal)" stroke="var(--optimal)" stroke-width="2"/>`
-    + ln(ww.lo, "var(--ww)", 2.5) + ln(ww.hi, "var(--ww)", 2.5) + ln(cor.lo, "var(--corrected)", 2.5) + ln(cor.hi, "var(--corrected)", 2.5) + tags
+    + ln(cor.lo, "var(--corrected)", 3.5) + ln(cor.hi, "var(--corrected)", 3.5) + ln(ww.lo, "var(--ww)", 1.8) + ln(ww.hi, "var(--ww)", 1.8) + tags
     + xTicks(ticks(S[0], S[S.length - 1], W < 500 ? 4 : 8).filter(t => x(t) > L + 10 && x(t) < W - 26), x, H - 28, t => "$" + t)
     + `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">Stock price (strike $${m.K})</text>` + advice;
-  plot(el, H, g, px => {
+  plot(el, H, "The holdings at which each band does nothing, by stock price.", g, px => {
     const i = Math.max(0, Math.min(S.length - 1, Math.round((px - L) / (W - R - L) * (S.length - 1))));
     const f = b => `${num(b.lo[i], 3)} to ${num(b.hi[i], 3)}`;
     return { x: xs[i], html: `Stock ${money(S[i])}<br>Optimal: ${f(opt)}<br>Corrected: ${f(cor)}<br>Whalley–Wilmott: ${f(ww)}` };
@@ -234,7 +254,9 @@ function drawMap() {
 const drawAll = () => { fitWords(); drawPath(); drawDist(); drawAnswer(); drawLeague(); drawMap(); };
 
 // ---- talking to the engine ------------------------------------------------------
-const run = startEngine();
+// Solving for the optimum takes up to as long as simulating half of the other rules, so three engines share the work.
+const SHARES = [RULES.slice(0, 1), RULES.slice(1, 4), RULES.slice(4)];
+const engines = SHARES.map(startEngine), run = engines[0];
 let version = 0;
 const fail = err => { $("error").hidden = false; $("error").textContent = `The simulation could not run: ${err.message}`; };
 
@@ -242,42 +264,46 @@ async function loadTraces(m = market()) {
   const v = version, p = path, ra = state.ruleA, rb = state.ruleB;
   const [a, b] = await run("replay", { market: m, rules: [args(rule(ra)), args(rule(rb))], path: p });
   if (v !== version || p !== path || ra !== state.ruleA || rb !== state.ruleB) return;
-  traces = { m, a, b, ta: totals(a, m), tb: totals(b, m) };
+  traces = { m, a: withTotals(a, m), b: withTotals(b, m) };
   drawPath();
 }
 
-let mapBusy = false, mapAgain = false;
-async function loadMap() {
-  if (mapBusy) { mapAgain = true; return; }
-  mapBusy = true;
+// Wraps `job` so that calls made while it runs become one more run at the end, with the newest settings.
+function latest(job) {
+  let busy = false, again = false;
+  return async () => {
+    if (busy) { again = true; return; }
+    busy = true;
+    try { do { again = false; await job(); } while (again); } finally { busy = false; }
+  };
+}
+
+const loadMap = latest(async () => {
   const m = market(), i = Math.min(m.steps - 1, Math.round(whenFrac * m.steps));
   const w = 2.2 * m.sigma_h * Math.sqrt(m.T), S = Float64Array.from({ length: 161 }, (_, j) => m.K * Math.exp(w * (j / 80 - 1)));
   $("when").max = m.steps - 1, $("when").value = i, fill($("when"));
   $("whenout").textContent = `${Math.floor(i / state.looks)} of ${m.steps / state.looks}`;
-  try {
-    const bands = await run("bands", { market: m, rules: ["optimal", "corrected", "ww"].map(id => args(rule(id))), step: i, S });
-    mapData = { S, bands, m };
-    drawMap();
-  } finally { mapBusy = false; }
-  if (mapAgain) { mapAgain = false; await loadMap(); }
-}
+  const bands = await run("bands", { market: m, rules: ["optimal", "corrected", "ww"].map(id => args(rule(id))), step: i, S });
+  mapData = { S, bands, m };
+  drawMap();
+});
 
-let studying = false, studyAgain = false;
-async function refresh() {
-  ++version;
-  step = null, stop();
-  document.body.classList.add("busy");
-  if (studying) { studyAgain = true; return; }  // only the newest settings run next
-  studying = true, studyAgain = false;
-  const m = market();
-  let r;
-  try { r = await run("study", { market: m, rules: RULES.map(args) }); } finally { studying = false; }
-  if (studyAgain) return refresh();
-  study = { ...r, by: Object.fromEntries(RULES.map((q, i) => [q.id, r.results[i]])) };
+const loadStudy = latest(async () => {
+  const v = version, m = market();
+  const parts = await Promise.all(engines.map((ask, i) => ask("study", { market: m, rules: SHARES[i].map(args) })));
+  if (v !== version) return;
+  const results = parts.flatMap(p => p.results);
+  study = { solver: parts[0].solver, simMs: Math.max(...parts.map(p => p.simMs)), by: Object.fromEntries(RULES.map((q, i) => [q.id, results[i]])) };
   $("error").hidden = true;
   document.body.classList.remove("busy");
   drawDist(), drawAnswer(), drawLeague();
   await Promise.all([loadTraces(m), loadMap()]);
+});
+function refresh() {
+  ++version;
+  step = null, stop();
+  document.body.classList.add("busy");
+  return loadStudy();
 }
 
 // ---- controls -----------------------------------------------------------------
@@ -288,7 +314,7 @@ const CHOICES = {
   bp: [2, 5, 10, 15, 20, 25, 30, 40, 50, 60].map(v => [v, (v / 100).toFixed(2) + "%"]),
   vol: range(10, 50, 5).map(v => [v, v + "%"]),
   gamma: [0.1, 0.25, 0.5, 1, 2, 4].map(v => [Math.log10(v), v < 1 ? String(v) : v.toFixed(1)]),
-  ruleA: RULES.map(r => [r.id, r.say]), ruleB: RULES.map(r => [r.id, r.say]),
+  ruleA: RULES.map(r => [r.id, r.phrase]), ruleB: RULES.map(r => [r.id, r.phrase]),
 };
 for (const k in CHOICES) $(k).innerHTML = CHOICES[k].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
 const words = [...document.querySelectorAll(".word")], ruler = $("ruler");
@@ -301,13 +327,16 @@ function fitWords() {
   }
 }
 // The dot stays with the first word if the name wraps.
-const heading = (name, c) => name.replace(/^[^\s–]+–?/, w => `<span class="dot" style="--c:${c};white-space:nowrap">${w}</span>`);
+const heading = (name, k) => name.replace(/^[^\s–]+–?/, w => `<span class="dot dot-${k}">${w}</span>`);
 function showControls() {
   for (const k of Object.keys(defaults)) $(k).value = state[k];
   fitWords();
   const [a, b] = names();
   $("nameA").textContent = a, $("nameB").textContent = b;
-  $("nameA2").innerHTML = heading(a, "var(--a)"), $("nameB2").innerHTML = heading(b, "var(--b)");
+  // Only the optimum in the market it was solved for can claim that trading inside its band is a waste.
+  $("shaded").hidden = rule(state.ruleA).policy < 3;  // no band to shade
+  $("shadedNote").textContent = state.ruleA === "optimal" && matched() ? "Trading here costs more than the risk it removes." : "This hedge does not trade while its holding is in here.";
+  $("nameA2").innerHTML = heading(a, "a"), $("nameB2").innerHTML = heading(b, "b");
 }
 let timer = 0;
 $("form").onsubmit = ev => ev.preventDefault();
@@ -325,6 +354,7 @@ $("form").onchange = ev => {
 };
 
 let raf = 0;
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
 const playing = on => { $("play").classList.toggle("on", on); $("play").lastChild.textContent = on ? "Pause" : "Play"; };
 // The slider glides while something moves it, and counts whole looks for the keyboard.
 function stop() { cancelAnimationFrame(raf); raf = 0; playing(false); $("day").step = 1; }
@@ -336,6 +366,7 @@ function play() {
   const tick = t => {
     // The first frame can be stamped slightly before the click.
     step = Math.min(n, from + Math.max(0, t - t0) * rate);
+    if (calm.matches) step = Math.floor(Math.floor(9 * step / n) * n / 9);  // nine stills, a second apart
     movePath();
     if (step < n) raf = requestAnimationFrame(tick); else stop();
   };

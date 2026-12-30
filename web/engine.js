@@ -62,7 +62,7 @@ function workerMain(WASM_BASE64) {
 
   const jobs = {
     study({ market, rules }) {
-      solve(market);
+      if (rules.some(r => r.policy === 5)) solve(market);  // the others never read the optimum
       const t = performance.now();
       const results = rules.map(r => simulate({ ...market, ...r }));
       return { results, solver: policyInfo, simMs: performance.now() - t };

@@ -23,9 +23,10 @@ let reply;
 globalThis.postMessage = m => { if (m.error) throw new Error(m.error); reply = m.ok; };
 (0, eval)(code + "\\nworkerMain(WASM_BASE64)");
 const ask = (kind, args) => (onmessage({ data: { kind, args: { market, rules, ...args } } }), reply);
+const unsolved = ask("study", { rules: rules.slice(0, -1) });  // as the page's helper engines run it
 const study = ask("study"), paths = ask("replay", { path: 3 });
 const bands = rules.map((r, i) => ask("bands", { rules: [r], step, S: [paths[i].S[step]] })[0]);
-console.log(JSON.stringify({ study, paths, bands }, (k, v) => ArrayBuffer.isView(v) ? [...v] : v));
+console.log(JSON.stringify({ unsolved, study, paths, bands }, (k, v) => ArrayBuffer.isView(v) ? [...v] : v));
 """
 
 
@@ -42,6 +43,7 @@ def test_page_engine_agrees_with_the_native_engine(world):
                          input=json.dumps([market, [{"policy": POLICIES[p]} for p in names], STEP]))
     assert out.returncode == 0, out.stderr
     page = json.loads(out.stdout)
+    assert page["unsolved"]["results"] == page["study"]["results"][:-1]
     optimal = solve_optimal(m, refine=8, ny=160)  # the grid web/engine.js uses for 50 steps
     for name, study, path, band in zip(names, page["study"]["results"], page["paths"], page["bands"]):
         rule = m.with_(policy=name)

@@ -67,6 +67,8 @@ mark{white-space:nowrap;background:var(--yellow);color:var(--ink);padding:0 .2em
 #dist+*{margin:0}
 .who{display:grid;align-content:start;gap:26px;padding-top:22px}
 .who strong{display:block;font-size:1.1875rem;line-height:1.35;color:var(--c)}.who p{color:var(--mute);font-size:.9375rem;line-height:1.5;margin-top:2px;font-variant-numeric:tabular-nums}
+/* The same line weights as in the chart, so the names match without colour. */
+.who strong::before{content:"";display:inline-block;width:18px;height:var(--w);margin-right:9px;vertical-align:middle;background:var(--fill,var(--c))}
 .plot{position:relative;transition:opacity .2s}
 #path{height:500px}#dist{height:340px}#map{height:480px}
 .busy .plot,.busy table,.busy mark,.busy .who p{opacity:.45}
@@ -101,7 +103,9 @@ td:not(:first-child){white-space:nowrap}
 th:first-child,td:first-child{text-align:left;padding-left:0}
 thead th{font-size:.9375rem;line-height:1.35;color:var(--mute);vertical-align:bottom}
 tbody tr:last-child td{border-bottom:0}
-.dot::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}
+/* In the outcomes chart your hedge is an outline and the other one is filled; the dots say so too. */
+.dot{white-space:nowrap}.dot::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;border:2.5px solid var(--b);margin-right:7px}
+.dot-a::before{border-color:var(--a);background:var(--a)}
 .pair td:not(:first-child){font-weight:600}
 .scroll{overflow-x:auto;margin:28px 0 14px}
 .rules{font-size:1.1875rem}.rules td{padding-block:13px}
@@ -113,14 +117,13 @@ tbody tr:last-child td{border-bottom:0}
 .rules i.cut{mask:linear-gradient(90deg,#000 90%,#0000 90% 91.500%,#000 91.500% 93.500%,#0000 93.500% 95%,#000 95%)}
 #timing{max-width:none}
 
-/* The region chart gets the whole violet page. */
-main>.region{background:var(--deep);color:#fff;padding-block:80px;--ink:#fff;--mute:#c9cad0;--rule:#ffffff24;--optimal:#4f7df0;--optimal-text:#9db8ff;--corrected:#ffdf4d;--ww:#3fe0c0}
+/* The region chart gets a dark page of its own. */
+main>.region{background:var(--deep);color:#fff;padding-block:80px;--ink:#fff;--mute:#c9cad0;--rule:#ffffff24;--optimal:#3b67d8;--optimal-text:#9db8ff;--corrected:#ffdf4d;--ww:#3fe0c0}
 .region .tip{background:#fff;color:#17171c}
 .region #map{margin-top:36px}
 .region input[type=range]{--on:#fff;--off:#ffffff4d}
 .key{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:16px;font-size:1rem}
-.key span::before{content:"";display:inline-block;width:22px;height:4px;margin-right:10px;vertical-align:middle;background:var(--c)}
-.key .area::before{height:14px}
+.key span::before{content:"";display:inline-block;width:22px;height:var(--w);margin-right:10px;vertical-align:middle;background:var(--c)}
 .when{display:block;max-width:460px;margin-top:28px;font-size:1rem}.when output{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 
 .notes{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:44px 72px;margin-top:32px}
@@ -161,9 +164,9 @@ th,td{padding-left:10px}.rules{font-size:.9375rem}.rules td:nth-child(2){width:0
   <div class="duo">
     <div class="plot" id="path"><p class="wait">Solving for the optimal hedge…</p></div>
     <div class="who">
-      <div style="--c:var(--b)"><strong id="nameB"></strong><p id="noteB"></p></div>
-      <div style="--c:var(--a)"><strong id="nameA"></strong><p id="noteA"></p></div>
-      <div style="--c:var(--ink)"><strong>Shaded: do nothing</strong><p>Trading here costs more than the risk it removes.</p></div>
+      <div style="--c:var(--b);--w:2px"><strong id="nameB"></strong><p id="noteB"></p></div>
+      <div style="--c:var(--a);--w:5px"><strong id="nameA"></strong><p id="noteA"></p></div>
+      <div id="shaded" style="--c:var(--ink);--w:14px;--fill:color-mix(in srgb,var(--a) 20%,var(--page))"><strong>Shaded: do nothing</strong><p id="shadedNote"></p></div>
     </div>
   </div>
   <div class="player">
@@ -184,7 +187,7 @@ th,td{padding-left:10px}.rules{font-size:.9375rem}.rules td:nth-child(2){width:0
 </section>
 
 <section class="wrap tone" style="--tone:var(--cool)">
-  <h2>All eight rules, best to worst</h2>
+  <h2 id="leagueTitle">All eight rules, best to worst</h2>
   <p id="leagueNote"></p>
   <div class="scroll"><table class="rules"><thead><tr><th>Rule</th><th id="metric" colspan="2"></th><th>Over best</th><th>Costs paid</th><th>Trades</th></tr></thead><tbody id="league"></tbody></table></div>
   <p class="small mute" id="timing"></p>
@@ -194,7 +197,7 @@ th,td{padding-left:10px}.rules{font-size:.9375rem}.rules td:nth-child(2){width:0
   <h2>When the best hedge is to do nothing</h2>
   <p>Inside the solid band, trading costs more than the risk it removes. Drag time towards expiry and watch the region tighten at the ends and widen around the strike.</p>
   <div class="plot" id="map"></div>
-  <div class="key"><span class="area" style="--c:var(--optimal)">Optimal no-trade region</span><span style="--c:var(--corrected)">Corrected formula</span><span style="--c:var(--ww)">Whalley–Wilmott formula</span></div>
+  <div class="key"><span style="--c:var(--optimal);--w:14px">Optimal no-trade region</span><span style="--c:var(--corrected);--w:4px">Corrected formula</span><span style="--c:var(--ww);--w:2px">Whalley–Wilmott formula</span></div>
   <label class="when" for="when">Days since the option was sold <output id="whenout"></output><input id="when" type="range" min="0" max="62" step="1"></label>
 </div></section>
 
