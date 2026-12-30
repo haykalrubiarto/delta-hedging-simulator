@@ -3,23 +3,23 @@
   "bs": 4.2321597680687795,
   "mc": {
    "plain": {
-    "price": 4.237025702544385,
-    "se": 0.004393692659882632
+    "price": 4.237025702544398,
+    "se": 0.004393692659882627
    },
    "antithetic": {
-    "price": 4.22932024661136,
-    "se": 0.0032758090892495532
+    "price": 4.229320246611358,
+    "se": 0.00327580908924955
    },
    "antithetic + control variate": {
-    "price": 4.232044190840365,
-    "se": 0.0010299304165750866
+    "price": 4.232044190840363,
+    "se": 0.0010299304165750775
    }
   },
   "variance_reduction": {
    "plain": 1.0,
-   "antithetic": 1.7989627966950466,
-   "antithetic + control variate": 18.198834721579907,
-   "delta-hedge control variate (63 rebalances)": 216.65194178724067
+   "antithetic": 1.7989627966950459,
+   "antithetic + control variate": 18.198834721580187,
+   "delta-hedge control variate (63 rebalances)": 216.65194178724013
   },
   "derman_kamal": {
    "n": [
@@ -60,6 +60,7 @@
   "rows": [
    {
     "rule": "Optimal (numerical control)",
+    "policy": "optimal",
     "tuned": null,
     "ce": 0.6123637249952041,
     "regret": 0.0,
@@ -70,6 +71,7 @@
    },
    {
     "rule": "Corrected band (this project), untuned",
+    "policy": "corrected",
     "tuned": null,
     "ce": 0.6272273380983311,
     "regret": 2.427252382273859,
@@ -80,6 +82,7 @@
    },
    {
     "rule": "Whalley-Wilmott band, untuned",
+    "policy": "ww",
     "tuned": null,
     "ce": 0.6854171536152363,
     "regret": 11.929744633486305,
@@ -90,6 +93,7 @@
    },
    {
     "rule": "Whalley-Wilmott band, width tuned",
+    "policy": "ww",
     "tuned": 0.6000000000000001,
     "ce": 0.6432445532085111,
     "regret": 5.042889863136302,
@@ -100,6 +104,7 @@
    },
    {
     "rule": "Fixed delta band, width tuned",
+    "policy": "band",
     "tuned": 0.05,
     "ce": 0.6468307227267172,
     "regret": 5.6285172234496805,
@@ -110,6 +115,7 @@
    },
    {
     "rule": "Leland on a clock, interval tuned",
+    "policy": "leland",
     "tuned": 2.0,
     "ce": 0.776298036368523,
     "regret": 26.77074174741536,
@@ -120,6 +126,7 @@
    },
    {
     "rule": "Black-Scholes on a clock, interval tuned",
+    "policy": "fixed",
     "tuned": 2.0,
     "ce": 0.8198495648520474,
     "regret": 33.88277773286919,
@@ -130,6 +137,7 @@
    },
    {
     "rule": "Black-Scholes every day",
+    "policy": "fixed",
     "tuned": null,
     "ce": 0.8604253022946047,
     "regret": 40.508862163797076,
@@ -391,34 +399,34 @@
   },
   "Merton jumps": {
    "Daily delta": {
-    "mean": -0.613500233522702,
-    "std": 1.3476995672488452,
-    "cvar95": 5.214861056267946,
-    "ce": 14.87488784746148
+    "mean": -0.6135024205901816,
+    "std": 1.3477007525736628,
+    "cvar95": 5.21486824319496,
+    "ce": 14.875126722889396
    },
    "Weekly delta": {
-    "mean": -0.3705526127039129,
-    "std": 1.5562621266874856,
-    "cvar95": 5.249903118109542,
-    "ce": 11.774561570693535
+    "mean": -0.3705549326113005,
+    "std": 1.556262567054938,
+    "cvar95": 5.249907429199849,
+    "ce": 11.77463566942835
    },
    "Whalley-Wilmott": {
-    "mean": -0.30540629306701517,
-    "std": 1.4713856868980348,
-    "cvar95": 4.878221641350498,
-    "ce": 10.639896095667174
+    "mean": -0.30540966906988587,
+    "std": 1.471386439043594,
+    "cvar95": 4.878227213822297,
+    "ce": 10.64038583056797
    },
    "Corrected band": {
-    "mean": -0.3463521835420846,
-    "std": 1.4095699579674965,
-    "cvar95": 4.855006079349448,
-    "ce": 11.526204313922284
+    "mean": -0.3463549957771096,
+    "std": 1.4095707467341296,
+    "cvar95": 4.855011757973436,
+    "ce": 11.526590221632574
    },
    "Optimal for assumed model": {
-    "mean": -0.3479386019080899,
-    "std": 1.4107169325327797,
-    "cvar95": 4.877595894715892,
-    "ce": 9.161160815854476
+    "mean": -0.3479401577070227,
+    "std": 1.4107175212568819,
+    "cvar95": 4.877600697900267,
+    "ce": 9.161306397634107
    }
   }
  },

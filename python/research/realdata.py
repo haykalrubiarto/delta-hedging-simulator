@@ -12,7 +12,6 @@ from pathlib import Path
 
 import numpy as np
 
-import theory
 from deltahedge import Market, hedge_paths
 
 DATA = Path(__file__).resolve().parents[2] / "data"

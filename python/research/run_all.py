@@ -8,27 +8,14 @@ import time
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+from charts import (BLUE, COOL, GREY, INK, MUTED, OUT, PALE, RED, SHADE, STONE, YELLOW, panel,  # noqa: E402
+                    percent_axis, plot_area, save, write)
 from deltahedge import Market, black_scholes, mc_price, replay, simulate, solve_optimal  # noqa: E402
 from reference import hedge_pnl  # noqa: E402
-
-OUT = ROOT / "results"
-# Same colors as web/index.html. Blue is the better hedge, red is hedging on a clock, yellow marks a result.
-INK, MUTED, GRID, GREY = "#17171c", "#4a4a50", "#17171c24", "#9fa3a4"
-BLUE, RED, YELLOW, SHADE = "#1846b8", "#b81f36", "#ffe04a", "#bccaf0"
-STONE, PALE, COOL = "#dddcd7", "#ecebe7", "#d2d8da"
-plt.rcParams.update({
-    "figure.dpi": 170, "font.family": ["Avenir Next", "Helvetica Neue", "Arial", "sans-serif"], "font.size": 12,
-    "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
-    "axes.facecolor": "none", "axes.axisbelow": True, "grid.color": GRID, "grid.linewidth": 0.9,
-    **{f"axes.spines.{side}": False for side in ("top", "right", "bottom", "left")},
-    **{f"{axis}tick.{kind}.size": 0 for axis in "xy" for kind in ("major", "minor")},
-    "lines.linewidth": 2, "lines.solid_capstyle": "round", "legend.frameon": False})
 
 # Sell a 3-month at-the-money call; look once a trading day; pay 20bp per trade.
 DAILY = Market(steps=63, paths=1_000_000)
@@ -42,35 +29,6 @@ def bs_price(m):
 def tuned(m, policy, field, grid):
     best = min(grid, key=lambda v: simulate(m.with_(policy=policy, seed=TUNE, **{field: v})).ce)
     return m.with_(policy=policy, seed=TEST, **{field: best}), best
-
-
-def panel(width, height, color, title="", note=""):
-    """A colored card with its heading. Sizes are in inches."""
-    fig = plt.figure(figsize=(width, height), facecolor=color)
-    write(fig, 0.4, 0.38, title, fontsize=18, weight=600)
-    write(fig, 0.4, 0.82, note, color=MUTED)
-    return fig
-
-
-def write(fig, x, y, text, **style):
-    """Text whose top left corner is x, y inches from the top left of the card."""
-    w, h = fig.get_size_inches()
-    return fig.text(x / w, 1 - y / h, text, va="top", **style)
-
-
-def plot_area(fig, x, y, width, height):
-    w, h = fig.get_size_inches()
-    return fig.add_axes((x / w, 1 - (y + height) / h, width / w, height / h))
-
-
-def percent_axis(axis, ticks):
-    axis.set_ticks(ticks, [f"{t:g}%" for t in ticks])
-    axis.set_minor_locator(matplotlib.ticker.NullLocator())
-
-
-def save(fig, name):
-    fig.savefig(OUT / name)
-    plt.close(fig)
 
 
 def validation():
@@ -110,7 +68,7 @@ def league_table():
     out = []
     for label, mm, v in rows:
         r = best if mm.policy == "optimal" else simulate(mm)
-        out.append(dict(rule=label, tuned=v, ce=r.ce, regret=100 * (r.ce / best.ce - 1), std=r.std,
+        out.append(dict(rule=label, policy=mm.policy, tuned=v, ce=r.ce, regret=100 * (r.ce / best.ce - 1), std=r.std,
                         cvar95=r.cvar95, cost=r.cost, trades=r.trades))
     return {"premium": bs_price(m), "solver_value": opt.price - bs_price(m), "rows": out}, opt
 
@@ -121,7 +79,7 @@ def sentence_figure(opt, rows, path=157):
     best, daily = m.with_(policy="optimal"), m.with_(policy="fixed")
     a, b = replay(best, path, opt), replay(daily, path)
     trades = [int(simulate(x, o).n_trades[path]) for x, o in ((daily, None), (best, opt))]
-    extra = next(d["regret"] for d in rows if d["rule"] == "Black-Scholes every day")
+    extra = next(d["regret"] for d in rows if d["policy"] == "fixed" and d["tuned"] is None)
 
     fig = panel(10, 5.7, STONE)
     lines = [[("Hedging to", INK, None), (" delta every day ", RED, "#f0ccd0"), ("costs", INK, None)],
@@ -154,13 +112,13 @@ def sentence_figure(opt, rows, path=157):
 
 def regret_figure(rows):
     show = sorted((d for d in rows if d["regret"] > 0), key=lambda d: -d["regret"])
-    ours = next(d["regret"] for d in show if "this project" in d["rule"])
+    ours = next(d["regret"] for d in show if d["policy"] == "corrected")
     fig = panel(10, 4.7, PALE, f"The corrected band gets within {ours:.1f}%, with nothing tuned",
                 "Extra cost of each rule over the best possible hedge")
     ax = plot_area(fig, 3.95, 1.35, 5.7, 3)
-    colors = {"Corrected band (this project), untuned": BLUE, "Black-Scholes every day": RED}
+    colors = {"corrected": BLUE, "ww": INK, "fixed": RED}
     bars = ax.barh([d["rule"].replace("Whalley-", "Whalley–").replace("Black-", "Black–") for d in show],
-                   [d["regret"] for d in show], height=0.5, color=[colors.get(d["rule"], GREY) for d in show])
+                   [d["regret"] for d in show], height=0.5, color=[colors.get(d["policy"], GREY) for d in show])
     ax.bar_label(bars, fmt="%.1f%%", padding=6, fontsize=13, weight="bold", color=INK)
     ax.tick_params(axis="y", labelsize=13, labelcolor=INK, pad=8)
     ax.set_xticks([]), ax.margins(x=0.12, y=0.02)
@@ -209,7 +167,7 @@ def frontier_figure(pts):
                                ("Whalley-Wilmott band", "Whalley–Wilmott band", INK),
                                ("Corrected band", "Corrected band", BLUE)):
         ax.plot(*zip(*pts[name]), "o-", color=color, ms=7, mec=COOL, mew=1.2, label=label)
-    ax.plot(*pts["optimal"], "D", color=YELLOW, ms=10, mec=INK, mew=1.4, label="Optimal at risk aversion 1")
+    ax.plot(*pts["optimal"], "D", color=BLUE, ms=12, mec=INK, mew=1.8, ls="none", label="Optimal at risk aversion 1")
     ax.xaxis.set_major_formatter("${x:.2f}"), ax.yaxis.set_major_formatter("${x:.2f}")
     ax.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.5))
     ax.grid(axis="y"), ax.legend(fontsize=13, frameon=True, facecolor=COOL, edgecolor="none", framealpha=1)
