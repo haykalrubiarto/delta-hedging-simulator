@@ -19,7 +19,7 @@ or the hedging rule, and the C++ engine runs the comparison again in your browse
 - **Hedging every day costs 40.5% more than it needs to:** $0.86 per option, against $0.61 for the best possible hedge.
 - **A well-known formula for trading less (Whalley-Wilmott, 1997) still costs 11.9% more.** Its no-trade zone is centred
   in the wrong place and too wide.
-- **Two corrections I derived bring that down to 2.4%,** with nothing fitted to the data. On 200 random contracts the
+- **Two corrections bring that down to 2.4%,** with nothing fitted to the data. On 200 random contracts the
   corrected rule beat the original on 199, and the median gap to the best hedge fell from 15.7% to 3.5%.
 - **On real S&P 500 prices, all 19 simulated sales in February 2020 lost money.** They were priced for 15% volatility on
   average, and the market delivered 72%.
